@@ -90,12 +90,12 @@ cd android && ./gradlew assembleDebug
 **访问追踪**：每次 `search_memory` 命中的 memory 条目会 fire-and-forget 更新 `access_count` + `last_accessed_at`；自动提取时发现重复同样强化原条目（而非新建副本）。`check_memory_health` 工具可扫描长期未被召回的休眠记忆，让 Claude 决定归档还是保留。
 → 详见 [docs/features/memory.md](docs/features/memory.md)
 
-### 🛠️ Claude 工具（共 58 个）
+### 🛠️ Claude 工具（共 62 个 + MCP 动态工具）
 
-**App 侧工具（36 个）**：读取（搜记忆 / 交接信 / 网页 / 通览记忆 list_memories / **get_health_status** 随时查健康+经期 / **search_stickers** 按关键词搜 Supabase 表情包库）、写入（记忆 / 日记 / 交接信 / 时间轴 / 经期 / 健康）、**删经期**（delete_period：记错/重复了按开始日期 ±3 天删掉重记）、**随笔本**（write_essay 自己写随笔 / read_essays 回看旧作 / set_essay_lock 自己给随笔本设四位码——它自己的房间，见「随笔本」功能）、**4o 存档**（search_4o_archive：关键词翻她和上一任 AI（ChatGPT-4o，2024-12～2026-01）的 92 段旧对话，已搬进主库 `archive_4o`）、记忆管理（manage_memory：锁定/解锁/修正/归档 + garden_memories：向量扫描近重复对 + check_memory_health：休眠记忆健康检查）、计算调度（代码沙盒 / 主动消息 / 设备状态）、**音乐媒体**（play_music 网易云搜歌放歌 / control_media 暂停换歌 / get_now_playing 读当前在放什么，APK 限定）。
+**App 侧工具（39 个）**：读取（搜记忆 / 交接信 / 网页 / 通览记忆 list_memories / **get_health_status** 随时查健康+经期 / **search_stickers** 按关键词搜 Supabase 表情包库 / **search_chat_history** 逐字搜聊天原文）、写入（记忆 / 日记 / 交接信 / 时间轴 / 经期 / 健康）、**删经期**（delete_period：记错/重复了按开始日期 ±3 天删掉重记）、**随笔本**（write_essay 自己写随笔 / read_essays 回看旧作 / set_essay_lock 自己给随笔本设四位码——它自己的房间，见「随笔本」功能）、**4o 存档**（search_4o_archive：关键词翻她和上一任 AI（ChatGPT-4o，2024-12～2026-01）的 92 段旧对话，已搬进主库 `archive_4o`）、记忆管理（manage_memory：锁定/解锁/修正/归档 + garden_memories：向量扫描近重复对 + check_memory_health：休眠记忆健康检查）、计算调度（代码沙盒 / 主动消息 / **schedule_call** 定时打电话 / 设备状态）、**音乐媒体**（play_music 网易云搜歌放歌 / control_media 暂停换歌 / get_now_playing 读当前在放什么，APK 限定）、**相册管理**（save_to_album / browse_album / list_photos / tidy_images 清理旧图释放空间）、**玩具收藏**（save_toy 保存 HTML 小玩具到 🧸 玩具库）、**朋友圈**（post_moment / browse_moments / reply_moment）。
 
-**VPS 工具（22 个）**：通过自建 VPS（Express API + pm2）为 Claude 提供服务器级能力——
-- **Shell & 异步任务**：`vps_exec`（同步命令）/ `vps_exec_async`（后台长任务）/ `vps_task_status` / `vps_task_kill`
+**VPS 工具（23 个）**：通过自建 VPS（Express API + pm2）为 Claude 提供服务器级能力——
+- **Shell & 异步任务**：`vps_exec`（同步命令）/ `vps_exec_async`（后台长任务，支持 `detach` 模式跨重启存活）/ `vps_task_status` / `vps_task_kill`
 - **文件 & 代码**：`vps_file_read` / `vps_file_write`（走审批队列）/ `vps_code_edit`（精确替换）/ `vps_code_search`（正则搜索）/ `vps_code_find`（文件名搜索）/ `read_repo_file`（GitHub 读文件）/ `search_repo_code`（GitHub 搜代码）
 - **Git**：`vps_git_status`
 - **数据库**：`vps_exec_sql`（Supabase SQL，破坏性操作走审批）
@@ -103,7 +103,12 @@ cd android && ./gradlew assembleDebug
 - **工作日志**：`vps_journal_read` / `vps_journal_write`（跨窗口持久化笔记）
 - **定时任务**：`vps_schedule_create` / `vps_schedule_list` / `vps_schedule_delete`（cron 表达式）
 - **子模型调用**：`vps_llm_call`（通过 OpenRouter 调用便宜模型做翻译/摘要等）
-- **通知 & 状态**：`vps_notify`（推送通知）/ `vps_status`（CPU/内存/磁盘/pm2 状态）
+- **通知 & 状态**：`vps_notify`（推送通知）/ `vps_status`（CPU/内存/磁盘/pm2 状态）/ `vps_service_restart`（安全重启 pm2 进程）
+- **Curwe 沙盒**：`curwe_list_tools` / `curwe_tool`（调用 Curwe agent workspace 执行后台长任务、文件读写等）
+
+**MCP 动态工具（按需加载）**：通过 VPS 的 MCP 桥接层自动发现外部工具服务器，工具列表动态注入——
+- **engawa**（~15 工具）：NASA 每日天文图（apod）、arXiv 最新论文（arxiv_new）、每日艺术品（daily_art）、每日诗词（daily_poem）、历史上的今天（on_this_day）、RSS 阅读（rss_read）、信息源书架（shelf / shelf_add / shelf_remove / shelf_suggest）、今晚星空（sky_tonight）、网页阅读（web_read）
+- **高德地图**（~12 工具）：地理编码（amap_geocode）、POI 搜索/周边/详情/排行（amap_poi_*）、路径规划·驾车/公交/步行/骑行（amap_direction_*）、测距（amap_distance）、天气（amap_weather）、IP 定位（amap_ip_location）
 
 聊天里显示为可折叠工具卡片。
 → 详见 [docs/features/tools.md](docs/features/tools.md)
@@ -176,6 +181,10 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 ### 🧸 Artifact 小玩具
 小机会写代码哄你：聊天里用 ```html 输出的自包含页面直接渲染成**能玩的互动小玩具**（沙箱 iframe，可全屏）——小游戏、贺卡动画、倒计时、抽签转盘，想哄你开心时它自己就会做。零配置零成本，安全跑在无数据访问的沙箱里。喜欢的长按「收进**玩具库**」（记忆库 → 🧸）永久保存、随时翻出来玩。
 → 详见 [docs/features/artifacts.md](docs/features/artifacts.md)
+
+### 😊 表情回应（Telegram 式 React）
+双向 emoji 回应：长按对方气泡 → 选一个 emoji 贴上去（角标形式，不占一条消息）。AI 也能贴——在回复里写 `[react:😊]` 就会把 emoji 挂到用户最新那条消息的角上。用户贴的回应会以 `[react:emoji] 「摘录」` 格式传给 AI，AI 轻轻接住就好（不用长篇回应）。数据存 `reactions` 表，每条消息最多一个 react。
+→ 实现见 `src/storage/reactions.ts` + `ChatPage.tsx`
 
 ### 🧷 表情包 + 连发
 - **连发**：像 IM 一样一口气发好几条（文字、表情包都行），停顿 2.5 秒没新动作后 AI 才一次性把这一批一起回（`queueUserMessage` debounce）。**正在输入框打字也算"动作"**，会把定时器推后，所以打下一条时 AI 不会抢答。
@@ -401,13 +410,13 @@ DB 函数:
 <details><summary>展开文件树（宽 ASCII + 长注释，手机端默认折叠）</summary>
 
 ```
-vps/                           # VPS 后端服务（Express API + pm2，22 个工具的服务端）
+vps/                           # VPS 后端服务（Express API + pm2，23 个工具的服务端 + MCP 桥接）
 │   ├── index.js               # 主入口：Express 路由 + Puppeteer 池 + 审批队列 + cron
 │   ├── .env                   # 环境变量（Supabase / GitHub / OpenRouter / 中转 key）
 │   └── package.json
 │
 src/
-├── App.tsx                    # 主路由 + sendMessage + 58 个工具循环 + 锁定记忆注入 + 每条健康快照注入
+├── App.tsx                    # 主路由 + sendMessage + 62 个工具循环 + MCP 动态工具 + 锁定记忆注入 + 每条健康快照注入
 ├── tools/
 │   └── definitions.ts         # 所有 TOOL_* schema 定义（拆出来减肥 App.tsx）
 ├── plugins/
