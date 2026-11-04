@@ -123,17 +123,14 @@ const isoToLocalDate = (iso: string): string | null => {
   return `${yyyy}-${mm}-${dd}`
 }
 
-// Which day a sleep belongs to — "the night you went to bed", per the
-// user's rule. A session that starts in the early hours (after midnight
-// but before noon) is the previous evening's sleep that simply ran past
-// midnight, so it counts as the day BEFORE. An evening bedtime counts as
-// that same day. This replaces the old "wake-up day" (endDate) bucketing,
-// which pushed a 00:20 bedtime onto the next calendar day.
-const SLEEP_NIGHT_CUTOFF_HOUR = 12 // noon
-const sleepNightDate = (iso: string): string | null => {
-  const d = new Date(iso)
+// Which day a sleep belongs to — the day you WAKE UP. Most health apps
+// (Apple Health, Fitbit, Huawei Health) use this convention: you open
+// your phone in the morning and see "last night's sleep" under today.
+// So a session ending (waking) at 10:00 on 11/4 → belongs to 11/4,
+// regardless of whether bedtime was 23:00 on 11/3 or 02:00 on 11/4.
+const sleepWakeDate = (endIso: string): string | null => {
+  const d = new Date(endIso)
   if (Number.isNaN(d.getTime())) return null
-  if (d.getHours() < SLEEP_NIGHT_CUTOFF_HOUR) d.setDate(d.getDate() - 1)
   const yyyy = d.getFullYear()
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
@@ -144,7 +141,7 @@ const sleepNightDate = (iso: string): string | null => {
 // daytime naps in it. A session whose bedtime falls in the afternoon window
 // [12:00, 18:00) is treated as a nap and skipped entirely. Night sleep is
 // anything starting in the evening (>=18:00) or in the early hours (<12:00,
-// which sleepNightDate attributes to the previous night). Using the START
+// which sleepWakeDate attributes to the wake-up day). Using the START
 // hour (not duration) so a broken-up night — e.g. woke at 3am, back to sleep
 // — is never mistaken for a nap.
 const NAP_WINDOW_START_HOUR = 12 // noon
@@ -276,9 +273,9 @@ const dedupeSamples = (samples: HealthSample[]): HealthSample[] => {
 // aggregation rule per type:
 //  - steps:             sum of values bucketed by sample startDate
 //  - sleep:             union of segment intervals (overlaps counted once,
-//                       minutes → hours) bucketed by the night you went to
-//                       bed (sleepNightDate: a bedtime past midnight counts
-//                       as the previous night). Daytime naps (isDaytimeNap)
+//                       minutes → hours) bucketed by the wake-up day
+//                       (sleepWakeDate: endDate determines the day).
+//                       Daytime naps (isDaytimeNap)
 //                       are skipped — night sleep only. Filters out 'awake'
 //                       / 'inBed' segments so we only count actual sleep.
 //  - heartRate:         NOTE: no longer fed here — HR avg/min/max now come
@@ -343,14 +340,12 @@ const aggregateSamples = (
       case 'sleep': {
         // Skip daytime naps — only night sleep counts (user's choice).
         if (isDaytimeNap(s.startDate)) break
-        // Bucket by the night the user went to bed (session start → sleepNightDate),
-        // NOT the wake-up day, so a bedtime past midnight still counts as the
-        // previous night. Then collect time intervals so overlapping segments
-        // (same night written by several apps) merge into one at the end
-        // instead of summing to impossible totals.
-        const night = sleepNightDate(s.startDate)
-        if (!night) break
-        const b = bucket(night)
+        // Bucket by the WAKE-UP day (session end → sleepWakeDate). This
+        // matches the convention of most health apps: you open your phone
+        // in the morning and see last night's sleep under "today".
+        const wakeDay = sleepWakeDate(s.endDate)
+        if (!wakeDay) break
+        const b = bucket(wakeDay)
         if (s.hasStageData && s.stages && s.stages.length > 0) {
           // Capgo returns one HealthSample per sleep session with all stages
           // nested inside s.stages. Each stage carries its own start/end.
