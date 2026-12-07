@@ -68,7 +68,7 @@ type MemoryVaultProps = {
 const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultProps) => {
   const goBack = useAppBack('/life')
   const [params] = useSearchParams()
-  const [tab, setTab] = useState<Tab>(() => params.get('view') === 'album' ? 'album' : 'memories')
+  const [tab, setTab] = useState<Tab>(() => NAV.find(({ key }) => key === params.get('view'))?.key ?? 'memories')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const activeNav = NAV.find((n) => n.key === tab) ?? NAV[0]
 

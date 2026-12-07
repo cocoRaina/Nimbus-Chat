@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
@@ -92,7 +93,13 @@ const SettingsPage = ({
   onSaveSyzygyPostPrompt,
   onSaveSyzygyReplyPrompt,
 }: SettingsPageProps) => {
-  const goBack = useAppBack('/')
+  const goBack = useAppBack('/settings')
+  const [params] = useSearchParams()
+  const section = params.get('section')
+  useEffect(() => {
+    if (!ready || !section) return
+    document.getElementById(`preferences-${section}`)?.scrollIntoView({ block: 'start' })
+  }, [ready, section])
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -109,7 +116,7 @@ const SettingsPage = ({
   const [generationSectionExpanded, setGenerationSectionExpanded] = useState(false)
   const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(false)
   const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(false)
-  const [openRouterKeySectionExpanded, setOpenRouterKeySectionExpanded] = useState(false)
+  const [openRouterKeySectionExpanded, setOpenRouterKeySectionExpanded] = useState(section === 'models')
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
   const [openRouterApiKeyInput, setOpenRouterApiKeyInput] = useState(() => getOpenRouterApiKey())
   const [openRouterApiKeyVisible, setOpenRouterApiKeyVisible] = useState(false)
@@ -146,7 +153,7 @@ const SettingsPage = ({
     setSelfHealHosts(getRelaySelfHealHosts())
     setSelfHealResetStatus('done')
   }, [])
-  const [avatarSectionExpanded, setAvatarSectionExpanded] = useState(false)
+  const [avatarSectionExpanded, setAvatarSectionExpanded] = useState(section === 'appearance')
   const [ttsSectionExpanded, setTtsSectionExpanded] = useState(false)
   const [weatherSectionExpanded, setWeatherSectionExpanded] = useState(false)
   const [qweatherHost, setQweatherHost] = useState(() => getQWeatherCredential()?.apiHost ?? '')
@@ -212,7 +219,7 @@ const SettingsPage = ({
   const [showUnsavedPromptDialog, setShowUnsavedPromptDialog] = useState(false)
   const [memoryExtractSectionExpanded, setMemoryExtractSectionExpanded] = useState(false)
   // 自主唤醒（服务端 autonomous_state：enabled / wake_provider / max_wakes_per_day）
-  const [vpsSectionExpanded, setVpsSectionExpanded] = useState(false)
+  const [vpsSectionExpanded, setVpsSectionExpanded] = useState(section === 'vps')
   const [vpsUrl, setVpsUrl] = useState(() => getVpsUrl())
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
@@ -1047,7 +1054,7 @@ const SettingsPage = ({
         </div>
 
         <div className="settings-group" role="list">
-      <section className="settings-section" role="listitem">
+      <section id="preferences-appearance" className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
@@ -1079,7 +1086,7 @@ const SettingsPage = ({
         </div>
 
         <div className="settings-group" role="list">
-      <section className="settings-section" role="listitem">
+      <section id="preferences-models" className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
@@ -2319,7 +2326,7 @@ const SettingsPage = ({
         </div>
 
         <div className="settings-group" role="list">
-      <section className="settings-section" role="listitem">
+      <section id="preferences-vps" className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"

@@ -427,7 +427,7 @@ export default function ConsolePage() {
         <div className="console-empty">
           <p>VPS Not Configured</p>
           <p className="console-empty-sub">Go to Settings &rarr; VPS to set URL and API Key</p>
-          <button type="button" className="console-btn" onClick={() => navigate('/settings')}>Settings</button>
+          <button type="button" className="console-btn" onClick={() => navigate('/settings/preferences?section=vps')}>Settings</button>
         </div>
       </div>
     )

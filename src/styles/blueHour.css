@@ -80,3 +80,101 @@ html.no-fx .blue-page { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .blue-page { animation: none; }
 }
+
+/* Life and Settings use a pale base and one level of card surfaces. */
+.blue-simple {
+  background: linear-gradient(155deg, #f5f8fc 0%, #eef4fb 63%, #e0eaf6 100%);
+  padding-inline: 16px;
+}
+.blue-simple .blue-simple-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+.blue-simple .blue-simple-heading h1 { font: 600 36px/1.1 var(--font-serif); }
+.blue-small-control {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  cursor: pointer;
+  text-decoration: none;
+}
+.blue-simple svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.60; stroke-linecap: round; stroke-linejoin: round; }
+.blue-life-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.blue-life-grid a, .blue-surface {
+  color: inherit;
+  background: rgba(255, 255, 255, .58);
+  border: 1px solid rgba(255, 255, 255, .85);
+  border-radius: 16px;
+}
+.blue-life-grid a {
+  min-height: 60px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 4px;
+  text-decoration: none;
+  text-align: center;
+  font-size: 12px;
+}
+.blue-calendar { padding: 8px 10px 12px; }
+.blue-calendar header, .blue-day header, .blue-settings-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.blue-calendar h2, .blue-day h2 { font-size: 15px; margin: 0; }
+.blue-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  align-items: center;
+  row-gap: 2px;
+}
+.blue-calendar-grid span { font-size: 12px; padding-block: 4px; }
+.blue-calendar-grid button, .blue-day header button {
+  position: relative;
+  min-height: 32px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  cursor: pointer;
+}
+.blue-calendar-grid button[aria-pressed="true"] { background: #e0eaf6; font-weight: 700; }
+.blue-calendar-grid button.has-checkin::after {
+  position: absolute;
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #527ba9;
+  bottom: 2px;
+  left: calc(50% - 2px);
+}
+.blue-day { margin-top: 16px; }
+.blue-day header { margin: 0 0 8px; }
+.blue-settings { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.blue-settings .blue-simple-heading { justify-content: flex-start; }
+.blue-settings-list { display: grid; gap: 10px; }
+.blue-settings-row, .blue-settings-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 14px;
+  text-decoration: none;
+}
+.blue-settings-row strong, .blue-settings-group strong { font-size: 15px; }
+.blue-settings-row small { display: block; margin-top: 2px; }
+.blue-settings-row small, .blue-settings-group small { font-size: 12px; color: #58708d; }
+.blue-settings-group { display: grid; justify-content: stretch; }
+.blue-settings-group > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.blue-settings-group a { padding: 6px 10px; border-radius: 9px; color: inherit; background: #edf4fb; font-size: 13px; text-decoration: none; }
+html.no-fx .blue-simple { background: var(--blue-bg); }
