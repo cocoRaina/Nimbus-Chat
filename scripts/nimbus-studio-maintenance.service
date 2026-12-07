@@ -1,0 +1,19 @@
+[Unit]
+Description=Nimbus Studio independent maintenance interface
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/root
+Environment=PM2_HOME=/root/.pm2
+EnvironmentFile=/etc/nimbus-studio-maintenance.env
+WorkingDirectory=/home/Nimbus-Chat/vps
+ExecStart=/usr/bin/node /home/Nimbus-Chat/vps/studioMaintenance.js
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

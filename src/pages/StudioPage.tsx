@@ -5,6 +5,7 @@ import { getVpsUrl } from '../storage/vpsConfig'
 import studioG from '../assets/studio-g.webp'
 import studioXiaoji from '../assets/studio-xiaoji.webp'
 import studioWindow from '../assets/studio-window.webp'
+import StudioMaintenance from './StudioMaintenance'
 import StudioActions from './StudioActions'
 import { supabase } from '../supabase/client'
 
@@ -44,7 +45,8 @@ async function studioRequest(signal: AbortSignal, text?: string, resource = 'cod
   if (url.protocol !== 'https:') throw new Error('Studio 需要 HTTPS 的 VPS 地址。')
   const { data } = await supabase?.auth.getSession() ?? {}
   if (!data?.session?.access_token) throw new Error('请重新登录后使用 Studio。')
-  const endpoint = base + '/api/studio/' + resource
+  const maintenance = resource.startsWith('maintenance/')
+  const endpoint = base + (maintenance ? '/api/' : '/api/studio/') + resource
   const body = payload ?? (text === undefined ? undefined : { text, participants })
   const init = {
     method: body === undefined ? 'GET' : 'POST',
@@ -53,7 +55,7 @@ async function studioRequest(signal: AbortSignal, text?: string, resource = 'cod
     body: body === undefined ? undefined : JSON.stringify(body),
   }
   const res = isNativeStreamAvailable()
-    ? await nativeStreamFetchOrThrow(endpoint, { ...init, rejectRedirects: true }, resource.startsWith('github/') ? 150_000 : undefined)
+    ? await nativeStreamFetchOrThrow(endpoint, { ...init, rejectRedirects: true }, resource.startsWith('github/') ? 150_000 : maintenance ? 45_000 : undefined)
     : await fetch(endpoint, { ...init, redirect: 'error' })
   if (res.status >= 300 && res.status < 400) {
     await res.body?.cancel()
@@ -300,6 +302,8 @@ export default function StudioPage() {
       </section>}
       {!hasVps && <p><Link to="/settings/preferences?section=vps">设置 VPS 地址</Link></p>}
       {error && <p role="status">{error}</p>}
+      {hasVps && <StudioMaintenance request={(signal, resource, payload) =>
+        studioRequest(signal, undefined, resource, 'codex', payload)} />}
       {hasVps && <div className="studio-overview">
         {patrol && <details className="studio-stat">
           <summary><strong>VPS 巡检</strong>

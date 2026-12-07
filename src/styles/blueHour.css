@@ -615,3 +615,9 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
 }
 .studio-send:disabled { opacity: .55; cursor: default; }
 .studio-send svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+
+.studio-maintenance { margin: 12px 0; }
+.studio-maintenance dl { margin: 8px 0; }
+.studio-maintenance dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.studio-maintenance dd { margin: 0; }
+.studio-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
