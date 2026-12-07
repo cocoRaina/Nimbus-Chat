@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import type { User } from '@supabase/supabase-js'
 import type { ChatSession } from '../types'
 import { fetchRecentCheckins } from '../storage/supabaseSync'
 import { isVpsConfigured } from '../storage/vpsConfig'
@@ -59,7 +60,7 @@ export function LifePage() {
     <main className="blue-page blue-simple" data-nimbus-scroll="tab">
       <header className="blue-page-heading blue-simple-heading">
         <h1>Life</h1>
-        <Link className="blue-small-control" aria-label="设置" to="/settings">
+        <Link className="blue-small-control" aria-label="个人资料" to="/settings">
           <Icon path="M9 3h6l1 3 3 1 2 4-2 2v4l-4 3-3-1-3 1-4-3v-4l-2-2 2-4 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
         </Link>
       </header>
@@ -110,30 +111,70 @@ export function LifePage() {
 
 const preference = '/settings/preferences'
 
-export function SettingsLanding() {
-  const goBack = useAppBack('/life')
+type ProfileLink = {
+  label: string
+  to: string
+  detail?: string
+}
+
+function ProfileGroup({ title, links }: { title: string; links: ProfileLink[] }) {
   return (
-    <main className="blue-page blue-simple blue-settings" data-nimbus-scroll="settings">
+    <section className="blue-profile-group" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="blue-surface">
+        {links.map(({ label, to, detail }) => (
+          <Link className="blue-settings-row" key={to} to={to}>
+            <strong>{label}</strong>
+            <span className="blue-profile-row-end">
+              {detail && <small>{detail}</small>}
+              <span aria-hidden="true">›</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export function ProfilePage({ user }: { user: User | null }) {
+  const goBack = useAppBack('/life')
+  const avatar = localStorage.getItem('my-homepage-avatar')
+  const name = user?.user_metadata?.display_name
+  const displayName = typeof name === 'string' && name.trim() ? name.trim() : '我的资料'
+
+  return (
+    <main className="blue-page blue-simple blue-settings" data-nimbus-scroll="profile">
       <header className="blue-page-heading blue-simple-heading">
-        <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button><h1>Settings</h1>
+        <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
+        <h1>Profile</h1>
       </header>
+      <section className="blue-profile-identity" aria-label="个人资料">
+        <Link to={`${preference}?section=appearance`} className="blue-profile-avatar" aria-label="编辑头像">
+          {avatar ? <img src={avatar} alt="" /> : <Icon path="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2" />}
+        </Link>
+        <div>
+          <h2>{displayName}</h2>
+          {user?.email && <p>{user.email}</p>}
+          <Link to="/auth">管理账号</Link>
+        </div>
+      </section>
       <div className="blue-settings-list">
-        <div className="blue-surface blue-settings-group">
-          <strong>外观与主题</strong>
-          <div><Link to="/home-layout">首页与壁纸</Link><Link to={`${preference}?section=appearance`}>头像</Link></div>
-        </div>
-        <Link className="blue-surface blue-settings-row" to={`${preference}?section=models`}><span><strong>模型与 API</strong><small>默认聊天模型与供应商</small></span><span aria-hidden="true">›</span></Link>
-        <div className="blue-surface blue-settings-group">
-          <span className="blue-settings-status"><strong>VPS 与控制台</strong><small>{isVpsConfigured() ? '已配置' : '未配置'}</small></span>
-          <div><Link to={`${preference}?section=vps`}>连接配置与推送</Link><Link to="/console">打开控制台</Link></div>
-        </div>
-        <Link className="blue-surface blue-settings-row" to="/usage"><span><strong>用量与诊断</strong><small>用量、错误与运行记录</small></span><span aria-hidden="true">›</span></Link>
-        <div className="blue-surface blue-settings-group">
-          <strong>语音与天气</strong>
-          <div><Link to={`${preference}?section=voice`}>语音</Link><Link to={`${preference}?section=weather`}>天气</Link></div>
-        </div>
-        <Link className="blue-surface blue-settings-row" to="/export"><span><strong>数据与导出</strong><small>查看原有导出选项</small></span><span aria-hidden="true">›</span></Link>
-        <Link className="blue-surface blue-settings-row" to={`${preference}?section=advanced`}><span><strong>高级设置</strong><small>思考、记忆、人设与自主唤醒</small></span><span aria-hidden="true">›</span></Link>
+        <ProfileGroup title="个性化" links={[
+          { label: '首页与壁纸', to: '/home-layout' },
+          { label: '头像', to: `${preference}?section=appearance` },
+          { label: '语音', to: `${preference}?section=voice` },
+          { label: '天气', to: `${preference}?section=weather` },
+        ]} />
+        <ProfileGroup title="连接与诊断" links={[
+          { label: '模型与 API', to: `${preference}?section=models` },
+          { label: 'VPS 与推送', to: `${preference}?section=vps`, detail: isVpsConfigured() ? '已配置' : '未配置' },
+          { label: '控制台', to: '/console' },
+          { label: '用量与诊断', to: '/usage' },
+        ]} />
+        <ProfileGroup title="更多" links={[
+          { label: '数据与导出', to: '/export' },
+          { label: '高级设置', to: `${preference}?section=advanced` },
+        ]} />
       </div>
     </main>
   )

@@ -96,7 +96,7 @@ import { setupBackgroundPoll } from './storage/backgroundPoll'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import './App.css'
 import { AppNavigation } from './navigation'
-import { ChatLanding, LifePage, SettingsLanding, StudioPage } from './pages/BlueHourPages'
+import { ChatLanding, LifePage, ProfilePage, StudioPage } from './pages/BlueHourPages'
 // Heavy routes are code-split — only the active route's chunk loads.
 // Keep AuthPage and ChatPage statically imported (they're hit immediately).
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -6323,7 +6323,7 @@ TOOL_SEARCH_HANDOFF,
           path="/settings"
           element={
             <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
-              <SettingsLanding />
+              <ProfilePage user={user} />
             </RequireAuth>
           }
         />

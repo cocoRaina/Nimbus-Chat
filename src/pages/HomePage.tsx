@@ -678,7 +678,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                     onClick={() => setEditMode((v) => !v)} aria-label={editMode ? "完成编辑" : "编辑首页"}
                     aria-pressed={editMode}><HomeIcon name={editMode ? "done" : "edit"} /></button>}
                   <button type="button" className="home-topbar-settings" onClick={() => navigate("/settings")}
-                    aria-label="设置"><HomeIcon name="settings" /></button>
+                    aria-label="个人资料"><HomeIcon name="settings" /></button>
                 </div>
               </div>
 
