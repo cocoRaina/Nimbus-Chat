@@ -1,3 +1,4 @@
+import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { vfetch, isVpsConfigured } from '../storage/vpsConfig'
@@ -142,6 +143,7 @@ const NAV: { key: TabId; icon: string; label: string }[] = [
 
 export default function ConsolePage() {
   const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const [status, setStatus] = useState<SystemStatus | null>(null)
   const [logs, setLogs] = useState<OpLogEntry[]>([])
   const [pending, setPending] = useState<PendingOp[]>([])
@@ -418,7 +420,7 @@ export default function ConsolePage() {
     return (
       <div className="console-page">
         <header className="page-header-bar">
-          <button type="button" className="page-back-btn" onClick={() => navigate(-1)}>‹</button>
+          <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
           <h1 className="ui-title">Console</h1>
           <span className="page-header-spacer" aria-hidden="true" />
         </header>
@@ -434,7 +436,7 @@ export default function ConsolePage() {
   return (
     <div className="console-page">
       <header className="page-header-bar">
-        <button type="button" className="page-back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">{NAV.find((n) => n.key === tab)?.label ?? '控制台'}</h1>
         <div className="console-header-actions">
           <button type="button" className="console-refresh" onClick={fetchAll} disabled={loading}>

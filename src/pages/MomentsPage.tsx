@@ -1,6 +1,7 @@
+import { useAppBack, usePageDraft } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   fetchDailyMoods,
   upsertMyMood,
@@ -209,7 +210,7 @@ const MoodTab = () => {
 }
 
 const MomentsPage = ({ user, snackAiConfig, syzygyAiConfig }: MomentsPageProps) => {
-  const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const [searchParams] = useSearchParams()
   const [view, setView] = useState<'posts' | 'mood'>(
     searchParams.get('view') === 'mood' ? 'mood' : 'posts',
@@ -222,7 +223,7 @@ const MomentsPage = ({ user, snackAiConfig, syzygyAiConfig }: MomentsPageProps) 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
 
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = usePageDraft('moments.' + (user?.id ?? 'local'))
   const [publishing, setPublishing] = useState(false)
   const [generatingPost, setGeneratingPost] = useState(false)
   const [submittingReplyFor, setSubmittingReplyFor] = useState<string | null>(null)
@@ -667,7 +668,7 @@ const MomentsPage = ({ user, snackAiConfig, syzygyAiConfig }: MomentsPageProps) 
   return (
     <div className="moments-page">
       <header className="moments-header">
-        <button type="button" className="page-back-btn" onClick={() => navigate(-1)}>
+        <button type="button" className="page-back-btn" onClick={goBack}>
           ‹
         </button>
         <h1 className="moments-title">{showTrash ? '回收站' : 'Moments'}</h1>

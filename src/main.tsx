@@ -2,12 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
-import { App as CapacitorApp } from '@capacitor/app'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import './index.css'
 import './styles/ui.css'
+import './styles/blueHour.css'
 import App from './App.tsx'
 
 const noFxEnabled =
@@ -26,21 +26,6 @@ if (Capacitor.getPlatform() === 'android') {
   StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined)
   StatusBar.setBackgroundColor({ color: '#EFF6FF' }).catch(() => undefined)
   StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined)
-
-  // Hardware back button: navigate within the app instead of exiting.
-  // Only exit when there's nowhere left to go back to.
-  CapacitorApp.addListener('backButton', () => {
-    // Let open overlays (sticker tray, menus) consume the back event first.
-    const ev = new CustomEvent('nimbus:backbutton', { cancelable: true })
-    window.dispatchEvent(ev)
-    if (ev.defaultPrevented) return
-
-    if (window.history.length > 1) {
-      window.history.back()
-    } else {
-      CapacitorApp.exitApp()
-    }
-  })
 
   void LocalNotifications.requestPermissions()
   void LocalNotifications.createChannel({

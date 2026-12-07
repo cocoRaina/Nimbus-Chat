@@ -1,3 +1,4 @@
+import { useAppBack } from '../navigation'
 import { useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
@@ -275,6 +276,7 @@ const renderMarkdown = (
 
 const ExportPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const [format, setFormat] = useState<ExportFormat>('markdown')
   const [modules, setModules] = useState<ExportModules>(defaultModules)
   const [exporting, setExporting] = useState(false)
@@ -462,7 +464,7 @@ const ExportPage = ({ user }: { user: User | null }) => {
   return (
     <div className="export-page">
       <header className="export-header">
-        <button type="button" className="page-back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">Export</h1>
         <button type="button" className="ghost" onClick={() => navigate('/')}>
           Chat

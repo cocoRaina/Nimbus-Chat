@@ -95,6 +95,8 @@ import {
 import { setupBackgroundPoll } from './storage/backgroundPoll'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import './App.css'
+import { AppNavigation } from './navigation'
+import { ChatLanding, LifePage, StudioPage } from './pages/BlueHourPages'
 // Heavy routes are code-split — only the active route's chunk loads.
 // Keep AuthPage and ChatPage statically imported (they're hit immediately).
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -874,7 +876,6 @@ const persistLastPromptTokensStore = (map: Map<string, number>) => {
 }
 
 const App = () => {
-  const navigate = useNavigate()
   const location = useLocation()
   const [sessions, setSessions] = useState<ChatSession[]>(initialSnapshot.sessions)
   const [messages, setMessages] = useState<ChatMessage[]>(initialSnapshot.messages)
@@ -1327,12 +1328,9 @@ const App = () => {
     })
   }, [])
 
-  // Status bar color matches the page header. Since the Angel Blue
-  // unification every route's header/gradient starts at --ab-bg (#F4F8FC),
-  // so one color fits all. (The chat route used to read --accent, which
-  // now resolves to the strong blue — that would mismatch the ice header.)
   useEffect(() => {
-    syncStatusBarToColor('#F4F8FC')
+    const blueHourRoutes = ['/', '/home-layout', '/chats', '/studio', '/life']
+    syncStatusBarToColor(blueHourRoutes.includes(location.pathname) ? '#F5F8FC' : '#F4F8FC')
   }, [location.pathname])
 
   // Warm the weather cache on mount and refresh hourly. Each user message
@@ -6191,19 +6189,7 @@ TOOL_SEARCH_HANDOFF,
           path="/"
           element={
             <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
-              <HomePage
-                user={user}
-                onOpenChat={() => {
-                  const latest = selectMostRecentSession(sessions)
-                  if (latest) {
-                    navigate(`/chat/${latest.id}`)
-                    return
-                  }
-                  void createSessionEntry().then((session) => {
-                    navigate(`/chat/${session.id}`)
-                  })
-                }}
-              />
+              <HomePage user={user} />
             </RequireAuth>
           }
         />
@@ -6215,22 +6201,21 @@ TOOL_SEARCH_HANDOFF,
           path="/home-layout"
           element={
             <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
-              <HomeLayoutSettingsPage
-                user={user}
-                onOpenChat={() => {
-                  const latest = selectMostRecentSession(sessions)
-                  if (latest) {
-                    navigate(`/chat/${latest.id}`)
-                    return
-                  }
-                  void createSessionEntry().then((session) => {
-                    navigate(`/chat/${session.id}`)
-                  })
-                }}
-              />
+              <HomeLayoutSettingsPage user={user} />
             </RequireAuth>
           }
         />
+        <Route path="/chats" element={
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
+            <ChatLanding sessions={sessions} ready={sessionsReady} />
+          </RequireAuth>
+        } />
+        <Route path="/studio" element={
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><StudioPage /></RequireAuth>
+        } />
+        <Route path="/life" element={
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><LifePage /></RequireAuth>
+        } />
         <Route
           path="/chat"
           element={
@@ -6388,6 +6373,7 @@ TOOL_SEARCH_HANDOFF,
         />
       </Routes>
       </Suspense>
+      <AppNavigation enabled={authReady && supabaseConfigured && !!user} />
       <ConfirmDialog
         open={chatError !== null}
         title="发送失败"
@@ -6696,6 +6682,7 @@ const ChatRoute = ({
   return (
     <>
       <ChatPage
+        key={activeSession.id}
         session={activeSession}
         messages={activeMessages}
         onOpenDrawer={onOpenDrawer}

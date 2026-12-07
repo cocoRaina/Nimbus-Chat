@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import type { ChatSession } from '../types'
 import ConfirmDialog from './ConfirmDialog'
@@ -122,6 +123,17 @@ const SessionsDrawer = ({
   onDeleteSession,
   onArchiveSession,
 }: SessionsDrawerProps) => {
+  useEffect(() => {
+    if (!open) return
+    const close = (event: Event) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('nimbus:drawerback', close)
+    return () => window.removeEventListener('nimbus:drawerback', close)
+  }, [open, onClose])
+
   const [search, setSearch] = useState('')
   const [archiveView, setArchiveView] = useState<'active' | 'archived'>('active')
   const [editingId, setEditingId] = useState<string | null>(null)

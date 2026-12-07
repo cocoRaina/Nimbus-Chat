@@ -1,6 +1,6 @@
+import { useAppBack } from '../navigation'
 import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
 import type { CheckinEntry } from '../types'
 import { createTodayCheckin, fetchCheckinTotalCount, fetchRecentCheckins } from '../storage/supabaseSync'
 import './CheckinPage.css'
@@ -67,12 +67,12 @@ const getMonthCalendarCells = (monthDate: Date) => {
 }
 
 const CheckinPage = ({ user }: CheckinPageProps) => {
+  const goBack = useAppBack('/life')
   const [recentCheckins, setRecentCheckins] = useState<CheckinEntry[]>([])
   const [checkinTotal, setCheckinTotal] = useState(0)
   const [checkinLoading, setCheckinLoading] = useState(false)
   const [checkinSubmitting, setCheckinSubmitting] = useState(false)
   const [checkinNotice, setCheckinNotice] = useState<string | null>(null)
-  const navigate = useNavigate()
 
   const todayKey = useMemo(() => formatDateKey(new Date()), [])
   const todayDisplay = useMemo(
@@ -128,7 +128,7 @@ const CheckinPage = ({ user }: CheckinPageProps) => {
   return (
     <div className="checkin-page">
       <header className="checkin-page-header">
-        <button type="button" className="page-back-btn" onClick={() => navigate(-1)}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <span className="checkin-page-title">Check-in</span>
         <span className="checkin-header-gap" />
       </header>

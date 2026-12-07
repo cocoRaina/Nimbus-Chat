@@ -3,14 +3,12 @@ import HomePage from "./HomePage";
 
 type HomeLayoutSettingsPageProps = {
   user: User | null;
-  onOpenChat: () => void;
 };
 
 const HomeLayoutSettingsPage = ({
   user,
-  onOpenChat,
 }: HomeLayoutSettingsPageProps) => (
-  <HomePage user={user} onOpenChat={onOpenChat} mode="settings" />
+  <HomePage user={user} mode="settings" />
 );
 
 export default HomeLayoutSettingsPage;

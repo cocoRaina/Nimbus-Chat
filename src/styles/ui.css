@@ -1,4 +1,15 @@
 :root {
+  --blue-bg: #F5F8FC;
+  --blue-light: #E0EAF6;
+  --blue-mist: #C6D8EE;
+  --blue-accent: #91B3DC;
+  --blue-ink: #405B7E;
+  --blue-card: rgba(250, 252, 255, 0.87);
+  --blue-border: rgba(255, 255, 255, 0.86);
+  --blue-shadow: 0 8px 24px rgba(64, 91, 126, 0.12);
+  --blue-radius: 18px;
+  --blue-gradient: linear-gradient(158deg, var(--blue-bg), var(--blue-light) 60%, var(--blue-mist));
+
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',
     Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial,
     sans-serif;

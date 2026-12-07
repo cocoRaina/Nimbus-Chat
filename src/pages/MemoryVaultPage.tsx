@@ -1,5 +1,5 @@
+import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import type { Diary, HandoffLetter, Memory, TimelineEvent } from '../types'
 import {
   createDiary,
@@ -65,7 +65,7 @@ type MemoryVaultProps = {
 }
 
 const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultProps) => {
-  const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const [tab, setTab] = useState<Tab>('memories')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const activeNav = NAV.find((n) => n.key === tab) ?? NAV[0]
@@ -87,7 +87,7 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultP
   return (
     <main className="memory-vault-page app-shell">
       <header className="page-header-bar">
-        <button type="button" className="page-back-btn" onClick={() => navigate('/')}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">{activeNav.title}</h1>
         <button
           type="button"

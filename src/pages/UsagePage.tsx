@@ -1,6 +1,6 @@
+import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
 import { fetchUsageLogs, type UsageLogRow } from '../storage/usageStats'
 import { fetchOpenRouter } from '../api/openrouter'
 import { supabase } from '../supabase/client'
@@ -459,7 +459,7 @@ async function loadCompressionEntries(userId: string): Promise<CompressionEntry[
 type UsagePageProps = { user: User | null }
 
 const UsagePage = ({ user }: UsagePageProps) => {
-  const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const [activeTab, setActiveTab] = useState<DiagTab>('usage')
 
   // ── Tab 1: Usage stats ─────────────────────────────────────────────────
@@ -905,7 +905,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
   return (
     <main className="usage-page app-shell">
       <header className="page-header-bar">
-        <button type="button" className="page-back-btn" onClick={() => navigate('/')}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-display diag-page-title">Diagnostics</h1>
         {headerRight}
       </header>

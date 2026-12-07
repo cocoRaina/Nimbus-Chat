@@ -1,6 +1,6 @@
+import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { Health, type HealthDataType, type HealthSample } from '@capgo/capacitor-health'
 import { supabase } from '../supabase/client'
@@ -88,7 +88,7 @@ type TodayPreview = {
 }
 
 const HealthSyncPage = ({ user: _user }: Props) => {
-  const navigate = useNavigate()
+  const goBack = useAppBack('/life')
   const isNative = Capacitor.getPlatform() === 'android'
 
 
@@ -366,7 +366,7 @@ const HealthSyncPage = ({ user: _user }: Props) => {
   return (
     <div className="app-shell">
       <header className="page-header-bar">
-        <button type="button" className="page-back-btn" onClick={() => navigate('/')}>‹</button>
+        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">Health Sync</h1>
         <span className="page-header-spacer" aria-hidden="true" />
       </header>

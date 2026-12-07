@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom'
 import type { CSSProperties, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
+import { useAppBack, usePageDraft } from '../navigation'
 import { Capacitor } from '@capacitor/core'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { Share } from '@capacitor/share'
@@ -480,6 +480,8 @@ const TimeSeparator = memo(function TimeSeparator({ timestamp }: { timestamp: st
   return <div className="time-separator">{formatSeparatorTime(timestamp)}</div>
 })
 
+const chatScrollPositions = new Map<string, { top: number; limit: number }>()
+
 const ChatPage = ({
   session,
   messages,
@@ -514,7 +516,11 @@ const ChatPage = ({
   user,
 }: ChatPageProps) => {
   const [moodOpen, setMoodOpen] = useState(false)
-  const [draft, setDraft] = useState('')
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [composerDraft, setComposerDraft] = usePageDraft(`chat.${user?.id ?? 'local'}.${session.id}`)
+  const [editDraft, setEditDraft] = useState('')
+  const draft = editingMessageId ? editDraft : composerDraft
+  const setDraft = editingMessageId ? setEditDraft : setComposerDraft
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   // 🖼 手动收藏进相册（可靠路径，不经过会编瞎话的模型）：长按带图消息 →
   // 弹输入理由 → 直接写库。
@@ -604,7 +610,6 @@ const ChatPage = ({
   const [stickerCaptioning, setStickerCaptioning] = useState<{ done: number; total: number } | null>(null)
   const [backfillDesc, setBackfillDesc] = useState<{ done: number; total: number } | null>(null)
   const [quoted, setQuoted] = useState<{ role: ChatMessage['role']; content: string } | null>(null)
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<
     Array<{ type: 'image'; url: string; width?: number; height?: number; path?: string }>
   >([])
@@ -628,14 +633,11 @@ const ChatPage = ({
   // history is in the prop, but rendering 500+ bubbles + their
   // markdown was the source of the "进入会卡" the user reported.
   const PAGE_SIZE = 30
-  const [displayLimit, setDisplayLimit] = useState(PAGE_SIZE)
-  useEffect(() => {
-    setDisplayLimit(PAGE_SIZE)
-  }, [session.id])
+  const [displayLimit, setDisplayLimit] = useState(() => chatScrollPositions.get(session.id)?.limit ?? PAGE_SIZE)
   // When another app shares text to Nimbus, pre-fill the composer.
   useEffect(() => {
     if (shareDraft) {
-      setDraft(shareDraft)
+      setComposerDraft(shareDraft)
       onConsumeShare?.()
     }
     // Only fire when shareDraft actually changes to a new value.
@@ -644,6 +646,7 @@ const ChatPage = ({
   // Close sticky overlays on Android hardware back button before navigating away.
   useEffect(() => {
     const handler = (e: Event) => {
+      if (e.defaultPrevented) return
       if (showStickerTray) { setShowStickerTray(false); e.preventDefault(); return }
       if (openHeaderMenu) { setOpenHeaderMenu(false); e.preventDefault(); return }
       if (openActionsId) { setOpenActionsId(null); e.preventDefault(); return }
@@ -1306,7 +1309,7 @@ const ChatPage = ({
   const actionsAnchorRef = useRef<DOMRect | null>(null)
   // TG 式长按抬起：被按气泡的 DOM 节点 + 打开瞬间的位置，portal 里克隆浮起。
   const liftedBubbleRef = useRef<{ element: HTMLElement; rect: DOMRect } | null>(null)
-  const navigate = useNavigate()
+  const goBack = useAppBack('/chats')
 
   // Grow the composer textarea to fit its content (reset to auto first so it
   // also shrinks back when text is deleted or the draft is cleared on send).
@@ -1360,7 +1363,7 @@ const ChatPage = ({
   }
 
   const handleEdit = (message: ChatMessage) => {
-    setDraft(message.content)
+    setEditDraft(message.content)
     setEditingMessageId(message.id)
     setQuoted(null)
     setOpenActionsId(null)
@@ -1368,7 +1371,7 @@ const ChatPage = ({
 
   const cancelEdit = () => {
     setEditingMessageId(null)
-    setDraft('')
+    setEditDraft('')
   }
 
   const handleShareMessage = useCallback(async (message: ChatMessage) => {
@@ -1667,11 +1670,13 @@ const ChatPage = ({
       const dist = container.scrollHeight - container.scrollTop - container.clientHeight
       const near = dist < 140
       nearBottomRef.current = near
+      if (near) chatScrollPositions.delete(session.id)
+      else chatScrollPositions.set(session.id, { top: container.scrollTop, limit: displayLimit })
       if (near) setShowNewMsgPill(false)
     }
     container.addEventListener('scroll', onScroll, { passive: true })
     return () => container.removeEventListener('scroll', onScroll)
-  }, [])
+  }, [displayLimit, session.id])
   // Track the composer's real height so the message list reserves exactly that
   // much space at the bottom — no overlap when it grows, scroll-behind kept.
   useEffect(() => {
@@ -1719,7 +1724,13 @@ const ChatPage = ({
     // Scroll only the messages container; never let scrollIntoView walk up to
     // window/body and push the sticky header off-screen on mobile.
     if (shouldJump) {
-      scrollToLatest(false)
+      const saved = chatScrollPositions.get(session.id)
+      if (saved) {
+        nearBottomRef.current = false
+        container.scrollTop = saved.top
+      } else {
+        scrollToLatest(false)
+      }
     } else if (nearBottomRef.current) {
       scrollToLatest(true)
     } else if (grew) {
@@ -1884,7 +1895,7 @@ const ChatPage = ({
           type="button"
           className="page-back-btn"
           aria-label="返回首页"
-          onClick={() => navigate('/')}
+          onClick={goBack}
         >
           ‹
         </button>

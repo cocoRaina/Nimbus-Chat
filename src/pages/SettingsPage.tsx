@@ -1,6 +1,6 @@
+import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import LocalAvatar from '../components/LocalAvatar'
 import { fetchOpenRouterModels } from '../api/openrouter'
@@ -92,7 +92,7 @@ const SettingsPage = ({
   onSaveSyzygyPostPrompt,
   onSaveSyzygyReplyPrompt,
 }: SettingsPageProps) => {
-  const navigate = useNavigate()
+  const goBack = useAppBack('/')
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -932,6 +932,17 @@ const SettingsPage = ({
     setShowUnsavedPromptDialog(true)
   }
 
+  useEffect(() => {
+    if (!hasUnsavedPrompt || showUnsavedPromptDialog) return
+    const confirmBack = (event: Event) => {
+      event.preventDefault()
+      pendingNavigationRef.current = goBack
+      setShowUnsavedPromptDialog(true)
+    }
+    window.addEventListener('nimbus:nativeback', confirmBack)
+    return () => window.removeEventListener('nimbus:nativeback', confirmBack)
+  }, [goBack, hasUnsavedPrompt, showUnsavedPromptDialog])
+
   const handleStayOnPage = () => {
     pendingNavigationRef.current = null
     setShowUnsavedPromptDialog(false)
@@ -994,7 +1005,7 @@ const SettingsPage = ({
             type="button"
             className="page-back-btn"
             aria-label="返回"
-            onClick={() => requestNavigation(() => navigate(-1))}
+            onClick={() => requestNavigation(goBack)}
           >
             ‹
           </button>
@@ -1020,7 +1031,7 @@ const SettingsPage = ({
           type="button"
           className="page-back-btn"
           aria-label="返回"
-          onClick={() => requestNavigation(() => navigate(-1))}
+          onClick={() => requestNavigation(goBack)}
         >
           ‹
         </button>

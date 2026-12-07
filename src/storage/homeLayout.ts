@@ -1,9 +1,19 @@
-export type DecorativeWidget =
+export const widgetSizes = ['1x1', '2x1', '2x2', '4x1'] as const
+export type WidgetSize = typeof widgetSizes[number]
+
+type WidgetAppearance = {
+  size?: WidgetSize
+  hidden?: boolean
+  opacity?: number
+}
+
+export type HomeCard = 'couple' | 'checkin' | 'weather' | 'mood' | 'activity' | 'dates'
+
+export type DecorativeWidget = WidgetAppearance & (
   | {
       id: string
       type: 'text'
       text: string
-      size?: '1x1' | '2x1'
     }
   | {
       id: string
@@ -11,12 +21,10 @@ export type DecorativeWidget =
       imageKey?: string
       imageDataUrl?: string
       fit?: 'cover' | 'contain'
-      size?: '1x1' | '2x1'
     }
   | {
       id: string
       type: 'spacer'
-      size?: '1x1' | '2x1'
     }
   | {
       // Pinned app launcher tile — what used to live in the dock for
@@ -27,14 +35,12 @@ export type DecorativeWidget =
       id: string
       type: 'app_shortcut'
       appId: string
-      size?: '1x1' | '2x1'
     }
   | {
       // Live read-out of today's row in health_data — steps, sleep,
       // heart rate, SpO2. Tap to jump to /health-sync.
       id: string
       type: 'health_panel'
-      size?: '1x1' | '2x1'
     }
   | {
       // Today's foreground screen time from the UsageStats native
@@ -42,20 +48,17 @@ export type DecorativeWidget =
       // hasn't been granted. Tap to jump to /health-sync.
       id: string
       type: 'screen_time'
-      size?: '1x1' | '2x1'
     }
   | {
       // Period tracking summary — current cycle day, phase, and days
       // until the next predicted start. Pulled from period_tracking.
       id: string
       type: 'period'
-      size?: '1x1' | '2x1'
     }
+  | { id: string; type: 'home_card'; card: HomeCard }
+)
 
-// One screenful of widgets. The home screen is now a horizontally
-// paginated stack — `pages[0]` is the primary page (must contain the
-// core checkin widget), and additional pages can hold whatever the
-// user wants.
+// Keep an independent order and widget collection for each desktop page.
 export type HomePageData = {
   widgetOrder: string[]
   widgets: DecorativeWidget[]
@@ -66,7 +69,8 @@ export type HomeSettingsState = {
   // Multi-page widget layout. Always at least 1 page. Migrated from
   // the old single widgetOrder/widgets pair on first load.
   pages: HomePageData[]
-  checkinSize?: '1x1' | '2x1'
+  checkinSize?: WidgetSize
+  layoutVersion?: 2
   togetherSince?: string | null
   showEmptySlots?: boolean
   iconTileBgColor?: string
@@ -238,9 +242,10 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
           w.type === 'app_shortcut' ||
           w.type === 'health_panel' ||
           w.type === 'screen_time' ||
-          w.type === 'period'
+          w.type === 'period' ||
+          (w.type === 'home_card' && ['couple', 'checkin', 'weather', 'mood', 'activity', 'dates'].includes(w.card))
         ) {
-          accumulator.push({ ...w, size: w.size ?? '1x1' })
+          accumulator.push({ ...w, size: w.size && widgetSizes.includes(w.size) ? w.size : '1x1' })
         }
         return accumulator
       }, [])
@@ -270,70 +275,23 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
       }]
     }
 
-    // Migration: dock has been removed; every app lives on page 0 as
-    // a shortcut tile. Consolidate any existing shortcut widgets
-    // (from earlier migrations that put them on page 1) onto page 0,
-    // dedupe by appId, then fill in any missing apps. The final
-    // order is forced to match ALL_APP_IDS so the user's preferred
-    // layout (聊天 / 打卡 / mimi / Claude / 记忆库 / 健康 / 用量 /
-    // 设置 / 导出) is restored on every load.
-    const ALL_APP_IDS = [
-      'chat',
-      'checkin',
-      'snacks',
-      'syzygy',
-      'memory',
-      'health',
-      'usage',
-      'settings',
-      'export',
-    ]
-    type AppShortcut = Extract<DecorativeWidget, { type: 'app_shortcut' }>
-    const collectedShortcuts: Map<string, AppShortcut> = new Map()
-    const cleanedPages = normalizedPages.map((page) => {
-      const others: DecorativeWidget[] = []
-      for (const widget of page.widgets) {
-        if (widget.type === 'app_shortcut') {
-          // First occurrence wins so an existing widget id is preserved.
-          if (!collectedShortcuts.has(widget.appId)) {
-            collectedShortcuts.set(widget.appId, widget)
-          }
-        } else {
-          others.push(widget)
+    normalizedPages = normalizedPages.map((page) => {
+      const widgets = [...page.widgets]
+      const ids = new Set(widgets.map(({ id }) => id))
+      for (const id of page.widgetOrder) {
+        if (!ids.has(id) && typeof id === 'string' && id.startsWith('widget-checkin')) {
+          widgets.push({ id, type: 'home_card', card: 'checkin', size: parsed.checkinSize ?? '1x1' })
+          ids.add(id)
         }
       }
-      const keptIds = new Set(others.map((w) => w.id))
-      return {
-        widgets: others,
-        widgetOrder: page.widgetOrder.filter((id) => keptIds.has(id) || id.startsWith('widget-checkin')),
-      }
+      const widgetOrder = [...new Set([...page.widgetOrder.filter((id) => ids.has(id)), ...ids])]
+      return { widgets, widgetOrder }
     })
-
-    // Build the canonical shortcut list ordered by ALL_APP_IDS.
-    const orderedShortcuts: AppShortcut[] = []
-    for (const appId of ALL_APP_IDS) {
-      const existing = collectedShortcuts.get(appId)
-      if (existing) {
-        orderedShortcuts.push(existing)
-      } else {
-        const id = `shortcut-${appId}-${Math.random().toString(36).slice(2, 8)}`
-        orderedShortcuts.push({ id, type: 'app_shortcut', appId, size: '1x1' })
-      }
-    }
-
-    if (cleanedPages.length === 0) {
-      cleanedPages.push({ widgetOrder: [], widgets: [] })
-    }
-    cleanedPages[0].widgets.push(...orderedShortcuts)
-    cleanedPages[0].widgetOrder.push(...orderedShortcuts.map((s) => s.id))
-
-    normalizedPages = cleanedPages.filter(
-      (p, idx) => idx === 0 || p.widgets.length > 0 || p.widgetOrder.length > 0,
-    )
 
     return {
       iconOrder: Array.isArray(parsed.iconOrder) ? (parsed.iconOrder as string[]) : [],
       pages: normalizedPages,
+      layoutVersion: parsed.layoutVersion === 2 ? 2 : undefined,
       checkinSize: parsed.checkinSize ?? '1x1',
       togetherSince:
         typeof parsed.togetherSince === 'string' && parsed.togetherSince.length > 0

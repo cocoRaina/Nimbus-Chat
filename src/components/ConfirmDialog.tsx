@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import './ConfirmDialog.css'
 
@@ -33,6 +33,17 @@ const ConfirmDialog = ({
   onCancel,
   onNeutral,
 }: ConfirmDialogProps) => {
+  useEffect(() => {
+    if (!open) return
+    const close = (event: Event) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      if (!cancelDisabled) onCancel()
+    }
+    window.addEventListener('nimbus:modalback', close)
+    return () => window.removeEventListener('nimbus:modalback', close)
+  }, [open, cancelDisabled, onCancel])
+
   if (!open) {
     return null
   }
