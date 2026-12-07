@@ -133,3 +133,35 @@ test('shared turn passes the Codex reply to Xiaoji once and labels both replies'
   assert.deepEqual(events.at(-1).messages.map(({ speaker }) => speaker), [undefined, undefined, 'xiaoji'])
   assert.equal(events.at(-1).messages.at(-1).text, 'Xiaoji reply')
 })
+
+test('reads only Codex quota windows before the first thread and caches concurrent calls', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nimbus-studio-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const methods = []
+  const studio = createStudio({
+    cwd: dir, home: dir, file: join(dir, 'state.json'),
+    createServer: () => ({
+      async initialize() { methods.push('initialize') },
+      async request(method) {
+        methods.push(method)
+        return {
+          rateLimitsByLimitId: {
+            codex: {
+              primary: { usedPercent: 35, windowDurationMins: 300, resetsAt: 1786000000, accountId: 'private' },
+              secondary: { usedPercent: 110, windowDurationMins: 10080, resetsAt: null },
+            },
+            other: { primary: { usedPercent: 80 } },
+          },
+        }
+      },
+    }),
+  })
+  const [first, second] = await Promise.all([studio.readQuota(), studio.readQuota()])
+  assert.deepEqual(methods, ['initialize', 'account/rateLimits/read'])
+  assert.strictEqual(first, second)
+  assert.strictEqual(await studio.readQuota(), first)
+  assert.deepEqual(first.windows, [
+    { key: 'primary', usedPercent: 35, durationMins: 300, resetsAt: 1786000000 },
+    { key: 'secondary', usedPercent: 100, durationMins: 10080, resetsAt: null },
+  ])
+})

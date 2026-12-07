@@ -50,11 +50,15 @@ class AppServer {
     this.child.stdin.write(JSON.stringify(message) + '\n')
   }
 
-  request(method, params) {
+  request(method, params, { optional = false } = {}) {
     if (this.stopped) return Promise.reject(new Error('Codex 进程已停止'))
     const id = ++this.serial
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.stop(), RPC_TIMEOUT)
+      const timer = setTimeout(() => {
+        if (!optional) return this.stop()
+        this.pending.delete(id)
+        reject(new Error('Codex 额度查询超时'))
+      }, optional ? 8000 : RPC_TIMEOUT)
       this.pending.set(id, { resolve, reject, timer })
       this.write({ id, method, params })
     })
@@ -84,10 +88,29 @@ class AppServer {
   }
 }
 
+function quotaWindows(result) {
+  const bucket = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits
+  return [bucket?.primary, bucket?.secondary].flatMap((window, index) => {
+    if (!Number.isFinite(window?.usedPercent) || window.usedPercent < 0) return []
+    return [{
+      key: index === 0 ? 'primary' : 'secondary',
+      usedPercent: Math.min(window.usedPercent, 100),
+      durationMins: Number.isFinite(window.windowDurationMins) && window.windowDurationMins > 0
+        ? window.windowDurationMins : null,
+      resetsAt: Number.isFinite(window.resetsAt) && window.resetsAt > 0 && window.resetsAt < 1e11
+        ? window.resetsAt : null,
+    }]
+  })
+}
+
 const emptyState = () => ({ threadId: null, messages: [], running: false, unsafe: false, error: null })
 
 function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new AppServer({ home, cwd }) }) {
   let server
+  let initializing
+  let boundServer
+  let quotaRequest
+  let quotaCache
   let loaded
   let state
   let queued = false
@@ -119,30 +142,61 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     return { messages: state.messages, running: state.running, blocked: state.unsafe && !state.running, error: state.error, xiaojiAvailable: Boolean(xiaoji) }
   }
 
+  async function connectRuntime() {
+    if (initializing) return initializing
+    if (server && !server.stopped) return server
+    const runtime = createServer()
+    server = runtime
+    initializing = (async () => {
+      try {
+        await runtime.initialize()
+        return runtime
+      } catch (error) {
+        runtime.stop()
+        throw error
+      }
+    })()
+    try { return await initializing }
+    finally { initializing = null }
+  }
+
+  async function readQuota() {
+    if (quotaCache && Date.now() - quotaCache.checkedAt < 60_000) return quotaCache
+    if (!quotaRequest) {
+      quotaRequest = (async () => {
+        const runtime = await connectRuntime()
+        const result = await runtime.request('account/rateLimits/read', undefined, { optional: true })
+        quotaCache = { checkedAt: Date.now(), windows: quotaWindows(result) }
+        return quotaCache
+      })().finally(() => { quotaRequest = null })
+    }
+    return quotaRequest
+  }
+
   async function connectThread() {
-    if (server && !server.stopped) return
-    server = createServer()
+    const runtime = await connectRuntime()
+    if (runtime === boundServer) return runtime
     try {
-      await server.initialize()
       const policy = { cwd, sandbox: 'read-only', approvalPolicy: 'never' }
       const result = state.threadId
-        ? await server.request('thread/resume', { ...policy, threadId: state.threadId, excludeTurns: true })
-        : await server.request('thread/start', policy)
+        ? await runtime.request('thread/resume', { ...policy, threadId: state.threadId, excludeTurns: true })
+        : await runtime.request('thread/start', policy)
       const id = result?.thread?.id
       if (typeof id !== 'string' || !id || (state.threadId && state.threadId !== id)) {
         throw new Error('Codex 线程校验失败')
       }
       state.threadId = id
       await save()
+      boundServer = runtime
+      return runtime
     } catch (error) {
-      server.stop()
+      runtime.stop()
       throw error
     }
   }
 
   async function runTurn(prompt, emit, send) {
-    await connectThread()
-    const active = server
+    const active = await connectThread()
     const deadline = setTimeout(() => active.stop(), TURN_TIMEOUT)
     const early = []
     const items = new Map()
@@ -279,7 +333,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     }
   }
 
-  return { status, post }
+  return { status, post, readQuota }
 }
 
 function mountCodexStudio(app, authenticate, env = process.env) {
@@ -302,6 +356,12 @@ function mountCodexStudio(app, authenticate, env = process.env) {
     if (!studio) return res.status(503).json({ error: 'Studio 尚未在 VPS 上启用' })
     return next()
   }
+
+  app.get('/api/studio/quota', authenticate, authorize, async (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try { res.json(await studio.readQuota()) }
+    catch { res.status(503).json({ error: '暂时无法读取 Codex 额度。' }) }
+  })
 
   app.get('/api/studio/patrol', authenticate, authorize, async (_req, res) => {
     res.set('Cache-Control', 'no-store')

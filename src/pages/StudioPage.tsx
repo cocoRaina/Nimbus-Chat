@@ -21,6 +21,16 @@ type Patrol = {
   services: { name: string; online: boolean }[] | null
 }
 
+type Quota = {
+  checkedAt: number
+  windows: {
+    key: 'primary' | 'secondary'
+    usedPercent: number
+    durationMins: number | null
+    resetsAt: number | null
+  }[]
+}
+
 type Participants = 'codex' | 'both'
 
 async function studioRequest(signal: AbortSignal, text?: string, resource = 'codex', participants: Participants = 'codex') {
@@ -90,11 +100,21 @@ function ToolRecords({ tools }: { tools: StudioTool[] }) {
   </details>
 }
 
+function quotaLabel(duration: number | null, key: Quota['windows'][number]['key']) {
+  if (!duration) return key === 'primary' ? '主要限额' : '补充限额'
+  if (duration % 1440 === 0) return `${duration / 1440} 天限额`
+  if (duration % 60 === 0) return `${duration / 60} 小时限额`
+  return `${duration} 分钟限额`
+}
+
 export default function StudioPage() {
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
   const [participants, setParticipants] = useState<Participants>('codex')
   const [patrol, setPatrol] = useState<Patrol | null>(null)
+  const [quota, setQuota] = useState<Quota | null>(null)
+  const [quotaFailed, setQuotaFailed] = useState(false)
+  const [quotaRefresh, setQuotaRefresh] = useState(0)
   const [partial, setPartial] = useState('')
   const [outgoing, setOutgoing] = useState('')
   const [tools, setTools] = useState<StudioTool[]>([])
@@ -151,6 +171,29 @@ export default function StudioPage() {
     }
   }, [hasVps])
 
+  useEffect(() => {
+    if (!hasVps) return
+    const controller = new AbortController()
+    const refreshQuota = async () => {
+      try {
+        const response = await studioRequest(controller.signal, undefined, 'quota')
+        const next = await response.json() as Quota
+        if (!controller.signal.aborted) {
+          setQuota(next)
+          setQuotaFailed(false)
+        }
+      } catch {
+        if (!controller.signal.aborted) setQuotaFailed(true)
+      }
+    }
+    void refreshQuota()
+    const timer = window.setInterval(() => void refreshQuota(), 60_000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [hasVps, quotaRefresh])
+
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -202,6 +245,19 @@ export default function StudioPage() {
         <h1>编码工作台</h1>
         <Link to="/console">打开 Console</Link>
       </header>
+      {hasVps && <section className="blue-surface studio-tools" aria-label="Codex 额度">
+        <header className="studio-heading">
+          <strong>Codex 额度</strong>
+          <button className="ghost" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
+        </header>
+        {quota?.windows.length ? <ul>
+          {quota.windows.map((window) => <li key={window.key}>
+            {quotaLabel(window.durationMins, window.key)} · 已用 {window.usedPercent}%
+            {window.resetsAt && <small>重置于 {new Date(window.resetsAt * 1000).toLocaleString()}</small>}
+          </li>)}
+        </ul> : <p role="status">{quotaFailed ? '暂时无法读取额度。' : quota ? '当前账号未返回额度数据。' : '正在读取额度…'}</p>}
+        {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
+      </section>}
       {patrol && <details className="blue-surface studio-tools">
         <summary>VPS 巡检 · {new Date(patrol.checkedAt).toLocaleString()}</summary>
         <ul>
