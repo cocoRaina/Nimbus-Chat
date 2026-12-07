@@ -20,6 +20,7 @@ interface StreamHttpPlugin {
     method: string
     headers: Record<string, string>
     body?: string
+    rejectRedirects?: boolean
   }): Promise<StartStreamResult>
   cancelStream(opts: { streamId: string }): Promise<void>
   addListener(
@@ -69,6 +70,7 @@ export const nativeStreamFetch = async (
     method?: string
     headers?: Record<string, string>
     body?: string
+    rejectRedirects?: boolean
     signal?: AbortSignal | null
   } = {},
 ): Promise<Response> => {
@@ -151,6 +153,7 @@ export const nativeStreamFetch = async (
       method: init.method ?? 'POST',
       headers: init.headers ?? {},
       body: init.body,
+      rejectRedirects: init.rejectRedirects,
     })
   } catch (err) {
     cleanup()
@@ -177,6 +180,7 @@ export const nativeStreamFetchOrThrow = async (
     method?: string
     headers?: Record<string, string>
     body?: string
+    rejectRedirects?: boolean
     signal?: AbortSignal | null
   } = {},
   // 首字节超时(2026-07-23 从 10s 提到 30s)。10s 太激进:任何一次响应慢

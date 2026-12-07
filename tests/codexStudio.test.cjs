@@ -1,0 +1,115 @@
+const assert = require('node:assert/strict')
+const { mkdtemp, readFile, rm, stat } = require('node:fs/promises')
+const { join } = require('node:path')
+const { tmpdir } = require('node:os')
+const { test } = require('node:test')
+const { createStudio, mountCodexStudio } = require('../vps/codexStudio')
+
+function fakeServer({ failAfterSubmit = false, resume = false, pause } = {}) {
+  return {
+    stopped: false,
+    async initialize() {},
+    async request(method, params) {
+      if (method.startsWith('thread/')) {
+        assert.equal(method, resume ? 'thread/resume' : 'thread/start')
+        assert.equal(params.sandbox, 'read-only')
+        if (resume) assert.equal(params.threadId, 'opaque-thread')
+        return { thread: { id: 'opaque-thread' } }
+      }
+      assert.equal(method, 'turn/start')
+      assert.equal(params.threadId, 'opaque-thread')
+      assert.deepEqual(params.sandboxPolicy, { type: 'readOnly', networkAccess: false })
+      if (failAfterSubmit) throw new Error('Lost RPC connection')
+      await pause
+      for (const method of ['item/started', 'item/completed']) {
+        this.onNotification({ method, params: {
+          threadId: 'opaque-thread', turnId: 'turn', item: {
+            type: 'commandExecution', id: 'native-command', exitCode: 0,
+            aggregatedOutput: 'private command output',
+          },
+        } })
+      }
+      this.onNotification({ method: 'item/agentMessage/delta', params: {
+        threadId: 'other-thread', turnId: 'turn', itemId: 'foreign', delta: 'foreign text',
+      } })
+      this.onNotification({ method: 'item/agentMessage/delta', params: {
+        threadId: 'opaque-thread', turnId: 'turn', itemId: 'answer', delta: 'partial',
+      } })
+      this.onNotification({ method: 'item/completed', params: {
+        threadId: 'opaque-thread', turnId: 'turn', item: { type: 'agentMessage', id: 'answer', text: 'authoritative' },
+      } })
+      this.onNotification({ method: 'turn/completed', params: {
+        threadId: 'opaque-thread', turn: { id: 'turn', status: 'completed' },
+      } })
+      return { turn: { id: 'turn' } }
+    },
+    stop() { this.stopped = true; this.onStop?.() },
+  }
+}
+
+test('streams one turn, persists the final text, and resumes the same thread after restart', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nimbus-studio-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'state.json')
+  const events = []
+  let finish
+  const pause = new Promise((resolve) => { finish = resolve })
+  const studio = createStudio({ cwd: dir, home: dir, file, createServer: () => fakeServer({ pause }) })
+  const posting = studio.post('first', (event) => events.push(event))
+  assert.equal(await studio.post('duplicate', () => {}), 409)
+  finish()
+  assert.equal(await posting, 200)
+  assert.deepEqual(events.map(({ type }) => type), ['start', 'tool', 'tool', 'delta', 'done'])
+  assert.equal(events[1].tool.status, 'running')
+  assert.equal(events[2].tool.status, 'completed')
+  assert.equal(events[1].tool.id, events[2].tool.id)
+  assert.equal(JSON.stringify(events).includes('private command output'), false)
+  assert.equal(JSON.stringify(events).includes('native-command'), false)
+  assert.equal(events[3].text, 'partial')
+  assert.equal(events[4].messages.at(-1).text, 'authoritative')
+  assert.equal('threadId' in events[4], false)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).threadId, 'opaque-thread')
+  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600)
+
+  const restarted = createStudio({ cwd: dir, home: dir, file, createServer: () => fakeServer({ resume: true }) })
+  assert.deepEqual((await restarted.status()).messages.at(-1).tools, [events[2].tool])
+  assert.equal(await restarted.post('follow-up', () => {}), 200)
+  assert.deepEqual((await restarted.status()).messages.map(({ text }) => text),
+    ['first', 'authoritative', 'follow-up', 'authoritative'])
+})
+
+test('does not replay an uncertain turn, even after restart', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nimbus-studio-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'state.json')
+  const studio = createStudio({ cwd: dir, home: dir, file, createServer: () => fakeServer({ failAfterSubmit: true }) })
+  await studio.post('only once', () => {})
+  const restarted = createStudio({ cwd: dir, home: dir, file, createServer: () => assert.fail('unsafe turn must not resume') })
+  assert.equal((await restarted.status()).blocked, true)
+  assert.equal(await restarted.post('retry', () => {}), 409)
+})
+
+test('only the designated authenticated user can reach the Studio endpoint', () => {
+  const routes = new Map()
+  const app = {
+    get: (path, ...handlers) => routes.set('GET ' + path, handlers),
+    post: (path, ...handlers) => routes.set('POST ' + path, handlers),
+  }
+  mountCodexStudio(app, () => {}, {
+    NIMBUS_CODEX_USER_ID: 'owner', NIMBUS_CODEX_HOME: '/runtime',
+    NIMBUS_CODEX_WORKSPACE: '/workspace', NIMBUS_CODEX_STATE: '/state/session.json',
+    NIMBUS_CODEX_LAUNCHER: '/bin/isolated-codex',
+  })
+  const authorize = routes.get('GET /api/studio/codex')[1]
+  for (const req of [
+    { authMethod: 'api-key' },
+    { authMethod: 'jwt', user: { role: 'authenticated', sub: 'other' } },
+    { authMethod: 'jwt', user: { role: 'anon', sub: 'owner' } },
+  ]) {
+    const res = { status: (code) => { assert.equal(code, 403); return { json() {} } } }
+    authorize(req, res, () => assert.fail('unauthorized account'))
+  }
+  let allowed = false
+  authorize({ authMethod: 'jwt', user: { role: 'authenticated', sub: 'owner' } }, {}, () => { allowed = true })
+  assert.equal(allowed, true)
+})

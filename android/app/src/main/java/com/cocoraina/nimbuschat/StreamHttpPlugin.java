@@ -62,6 +62,11 @@ public class StreamHttpPlugin extends Plugin {
             .retryOnConnectionFailure(false)
             .build();
 
+    private final OkHttpClient noRedirectClient = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
+
     // Live OkHttp calls keyed by streamId so cancelStream can reach them.
     private final Map<String, Call> activeCalls = new ConcurrentHashMap<>();
 
@@ -76,6 +81,7 @@ public class StreamHttpPlugin extends Plugin {
         final String method = pluginCall.getString("method", "POST");
         final JSObject headers = pluginCall.getObject("headers");
         final String body = pluginCall.getString("body");
+        final boolean rejectRedirects = Boolean.TRUE.equals(pluginCall.getBoolean("rejectRedirects", false));
 
         new Thread(() -> {
             // Tracks whether startStream's JS promise has been settled, so the
@@ -111,7 +117,7 @@ public class StreamHttpPlugin extends Plugin {
                 }
                 reqBuilder.method(method, requestBody);
 
-                call = httpClient.newCall(reqBuilder.build());
+                call = (rejectRedirects ? noRedirectClient : httpClient).newCall(reqBuilder.build());
                 // Register before execute() so cancelStream can reach it at any point.
                 activeCalls.put(streamId, call);
 

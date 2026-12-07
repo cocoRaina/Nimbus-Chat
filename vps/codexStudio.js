@@ -1,0 +1,312 @@
+const { spawn } = require('node:child_process')
+const { createInterface } = require('node:readline')
+const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
+const { dirname, isAbsolute, join } = require('node:path')
+const { randomUUID } = require('node:crypto')
+
+const RPC_TIMEOUT = 25_000
+const TURN_TIMEOUT = 5 * 60_000
+
+class AppServer {
+  constructor({ home, cwd, command = 'codex', spawnProcess = spawn }) {
+    this.pending = new Map()
+    this.serial = 0
+    this.stopped = false
+    this.child = spawnProcess(command, ['app-server', '--listen', 'stdio://'], {
+      cwd,
+      // Use a dedicated runtime home. Never forward Nimbus server credentials.
+      env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: join(home, '.codex'), LANG: 'C.UTF-8' },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    this.child.once('error', () => this.stop())
+    this.child.once('exit', () => this.stop())
+    this.child.stdin.on('error', () => this.stop())
+    this.lines = createInterface({ input: this.child.stdout })
+    this.lines.on('line', (line) => {
+      let data
+      try { data = JSON.parse(line) } catch { return this.stop() }
+      if (!data || typeof data !== 'object') return this.stop()
+      if (data.method && data.id !== undefined) {
+        // The Studio pilot does not support interactive approvals or agent input.
+        this.write({ id: data.id, error: { code: -32601, message: 'Studio does not support this request' } })
+      } else if (data.method) {
+        this.onNotification?.(data)
+      } else {
+        const pending = this.pending.get(data.id)
+        if (pending) {
+          this.pending.delete(data.id)
+          clearTimeout(pending.timer)
+          if (data.error) pending.reject(new Error('Codex 请求失败'))
+          else pending.resolve(data.result)
+        }
+      }
+    })
+  }
+
+  write(message) {
+    if (this.stopped) return
+    this.child.stdin.write(JSON.stringify(message) + '\n')
+  }
+
+  request(method, params) {
+    if (this.stopped) return Promise.reject(new Error('Codex 进程已停止'))
+    const id = ++this.serial
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.stop(), RPC_TIMEOUT)
+      this.pending.set(id, { resolve, reject, timer })
+      this.write({ id, method, params })
+    })
+  }
+
+  async initialize() {
+    await this.request('initialize', { clientInfo: { name: 'nimbus_studio', title: 'Nimbus Studio', version: '1.0.0' } })
+    this.write({ method: 'initialized', params: {} })
+  }
+
+  stop() {
+    if (this.stopped) return
+    this.stopped = true
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer)
+      reject(new Error('Codex 连接中断'))
+    }
+    this.pending.clear()
+    this.onStop?.()
+    this.lines.close()
+    this.child.stdin.destroy()
+    this.child.stdout.destroy()
+    this.child.kill()
+    const forced = setTimeout(() => this.child.kill('SIGKILL'), 2000)
+    forced.unref()
+    this.child.once('close', () => clearTimeout(forced))
+  }
+}
+
+const emptyState = () => ({ threadId: null, messages: [], running: false, unsafe: false, error: null })
+
+function createStudio({ home, cwd, file, createServer = () => new AppServer({ home, cwd }) }) {
+  let server
+  let loaded
+  let state
+  let queued = false
+
+  async function load() {
+    try {
+      state = JSON.parse(await readFile(file, 'utf8'))
+      if (state.running) {
+        state.running = false
+        state.unsafe = true
+        state.error = '上一次会话在服务重启时中断。已暂停重试，以免重复发送。'
+        await save()
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+      state = emptyState()
+    }
+  }
+
+  async function save(next = state) {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+    const temp = file + '.tmp'
+    await writeFile(temp, JSON.stringify(next), { mode: 0o600 })
+    await rename(temp, file)
+  }
+
+  async function status() {
+    await (loaded ??= load())
+    return { messages: state.messages, running: state.running, blocked: state.unsafe && !state.running, error: state.error }
+  }
+
+  async function connectThread() {
+    if (server && !server.stopped) return
+    server = createServer()
+    try {
+      await server.initialize()
+      const policy = { cwd, sandbox: 'read-only', approvalPolicy: 'never' }
+      const result = state.threadId
+        ? await server.request('thread/resume', { ...policy, threadId: state.threadId, excludeTurns: true })
+        : await server.request('thread/start', policy)
+      const id = result?.thread?.id
+      if (typeof id !== 'string' || !id || (state.threadId && state.threadId !== id)) {
+        throw new Error('Codex 线程校验失败')
+      }
+      state.threadId = id
+      await save()
+    } catch (error) {
+      server.stop()
+      throw error
+    }
+  }
+
+  async function runTurn(prompt, emit, send) {
+    await connectThread()
+    const active = server
+    const deadline = setTimeout(() => active.stop(), TURN_TIMEOUT)
+    const early = []
+    const items = new Map()
+    const tools = new Map()
+    let turnId
+    let settle
+    const terminal = new Promise((resolve) => { settle = resolve })
+    const receive = ({ method, params }) => {
+      if (params?.threadId !== state.threadId) return
+      const eventTurn = params.turnId ?? params.turn?.id
+      if (!turnId) {
+        if (early.length > 1000) active.stop()
+        else early.push({ method, params })
+        return
+      }
+      if (eventTurn !== turnId) return
+      if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
+        items.set(params.itemId, (items.get(params.itemId) ?? '') + params.delta)
+        emit({ type: 'delta', text: params.delta })
+      } else if (method === 'item/completed' && params.item?.type === 'agentMessage' &&
+          typeof params.item.text === 'string') {
+        items.set(params.item.id, params.item.text)
+      } else if (method === 'item/started' || method === 'item/completed') {
+        const item = params.item
+        const labels = {
+          commandExecution: '检查工作区', mcpToolCall: '调用 MCP 工具',
+          dynamicToolCall: '调用工具', webSearch: '搜索网页', imageView: '查看图片',
+        }
+        const label = Object.hasOwn(labels, item?.type) ? labels[item.type] : null
+        if (!label || typeof item.id !== 'string') return
+        const previous = tools.get(item.id)
+        if (!previous && tools.size >= 30) return
+        if (previous && previous.status !== 'running') return
+        let status = 'running'
+        if (method === 'item/completed') {
+          const failed = ['failed', 'declined', 'interrupted'].includes(item.status) || item.success === false ||
+            (typeof item.exitCode === 'number' && item.exitCode !== 0)
+          status = failed ? 'failed' : 'completed'
+        }
+        const tool = { id: previous?.id ?? randomUUID(), label, status }
+        tools.set(item.id, tool)
+        emit({ type: 'tool', tool })
+      } else if (method === 'turn/completed') {
+        settle(params.turn.status)
+      }
+    }
+    active.onNotification = receive
+    active.onStop = () => settle(null)
+
+    try {
+      // The turn is unsafe until an authoritative terminal event has been persisted.
+      send()
+      const result = await active.request('turn/start', {
+        threadId: state.threadId,
+        cwd,
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+        approvalPolicy: 'never',
+        input: [{ type: 'text', text: prompt }],
+      })
+      turnId = result?.turn?.id
+      if (typeof turnId !== 'string' || !turnId) throw new Error('缺少 Codex 轮次 ID')
+      for (const event of early) receive(event)
+      const outcome = await terminal
+      if (outcome === null) throw new Error('Codex turn interrupted')
+      const toolRecords = [...tools.values()].map((tool) =>
+        tool.status === 'running' ? { ...tool, status: 'interrupted' } : tool)
+      return { outcome, text: [...items.values()].join('\n\n'), tools: toolRecords }
+    } finally {
+      clearTimeout(deadline)
+      active.onNotification = null
+      active.onStop = null
+    }
+  }
+
+  async function post(prompt, emit) {
+    if (queued) return 409
+    queued = true
+    let submitted = false
+    try {
+      await status()
+      if (state.unsafe || state.running) return 409
+      state = {
+        ...state, running: true, unsafe: true, error: null,
+        messages: [...state.messages, { id: randomUUID(), role: 'user', text: prompt }].slice(-100),
+      }
+      await save()
+      emit({ type: 'start' })
+      try {
+        const result = await runTurn(prompt, emit, () => { submitted = true })
+        const message = result.text || result.tools.length
+          ? { id: randomUUID(), role: 'assistant', text: result.text, tools: result.tools } : null
+        const next = {
+          ...state, running: false, unsafe: false,
+          messages: message ? [...state.messages, message].slice(-100) : state.messages,
+          error: result.outcome === 'completed' ? null : 'Codex 未完成这次回复。',
+        }
+        await save(next)
+        state = next
+        emit({ type: 'done', ...(await status()) })
+      } catch {
+        server?.stop()
+        state = {
+          ...state, running: false, unsafe: submitted,
+          error: submitted ? '回复状态未确认。已暂停重试，以免重复发送。' : 'Codex 暂时不可用，请检查 VPS 上的 App Server。',
+        }
+        await save()
+        emit({ type: 'done', ...(await status()) })
+      }
+      return 200
+    } catch {
+      state = { ...(state ?? emptyState()), running: false, unsafe: true, error: 'Studio 会话无法保存。' }
+      emit({ type: 'done', messages: state.messages, running: false, blocked: true, error: state.error })
+      return 200
+    } finally {
+      queued = false
+    }
+  }
+
+  return { status, post }
+}
+
+function mountCodexStudio(app, authenticate, env = process.env) {
+  const home = env.NIMBUS_CODEX_HOME
+  const cwd = env.NIMBUS_CODEX_WORKSPACE
+  const file = env.NIMBUS_CODEX_STATE
+  const owner = env.NIMBUS_CODEX_USER_ID
+  const command = env.NIMBUS_CODEX_LAUNCHER
+  const enabled = owner && [home, cwd, file, command].every((value) => value && isAbsolute(value))
+  const studio = enabled ? createStudio({ home, cwd, file, createServer: () => new AppServer({ home, cwd, command }) }) : null
+
+  const authorize = (req, res, next) => {
+    if (req.authMethod !== 'jwt' || req.user?.role !== 'authenticated' || (owner && req.user.sub !== owner)) {
+      return res.status(403).json({ error: '没有 Studio 访问权限' })
+    }
+    if (!studio) return res.status(503).json({ error: 'Studio 尚未在 VPS 上启用' })
+    return next()
+  }
+
+  app.get('/api/studio/codex', authenticate, authorize, async (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try { res.json(await studio.status()) }
+    catch { res.status(503).json({ error: 'Studio 会话暂时无法读取' }) }
+  })
+
+  app.post('/api/studio/codex', authenticate, authorize, async (req, res) => {
+    const prompt = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
+    if (!prompt || prompt.length > 8000) return res.status(400).json({ error: '请输入 1–8000 个字符' })
+    const emit = (event) => {
+      // A disconnected browser is only a lost subscriber. The turn still drains.
+      if (res.destroyed || res.writableEnded) return
+      if (!res.headersSent) {
+        res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' })
+        res.flushHeaders()
+      }
+      res.write('data: ' + JSON.stringify(event) + '\n\n')
+    }
+    const heartbeat = setInterval(() => {
+      if (res.headersSent && !res.destroyed && !res.writableEnded) res.write(': keepalive\n\n')
+    }, 15_000)
+    res.once('close', () => clearInterval(heartbeat))
+    const code = await studio.post(prompt, emit)
+    clearInterval(heartbeat)
+    if (res.destroyed) return
+    if (code === 409) return res.status(code).json({ error: '上一次回复尚未确认，请先查看会话状态。' })
+    return res.end()
+  })
+}
+
+module.exports = { AppServer, createStudio, mountCodexStudio }

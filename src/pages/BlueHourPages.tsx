@@ -245,15 +245,3 @@ export function ProfilePage({ user }: { user: User | null }) {
     </main>
   )
 }
-
-export function StudioPage() {
-  return (
-    <main className="blue-page" data-nimbus-scroll="tab">
-      <header className="blue-page-heading"><h1>Studio</h1><p>工作室</p></header>
-      <section className="glass-card blue-studio">
-        <h2>协作会话</h2>
-        <p>三方会话和 Codex 接入将在后续阶段提供。</p>
-      </section>
-    </main>
-  )
-}

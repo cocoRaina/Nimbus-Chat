@@ -126,6 +126,8 @@ const authenticate = (req, res, next) => {
   return res.status(401).json({ error: 'Missing authentication' })
 }
 
+require('./codexStudio').mountCodexStudio(app, authenticate)
+
 // ── Danger level classification ──────────────────────────────────────
 const DANGER_LEVELS = {
   green: ['health', 'status', 'logs', 'query_readonly', 'git_status', 'git_log', 'file_read'],

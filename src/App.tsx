@@ -96,7 +96,7 @@ import { setupBackgroundPoll } from './storage/backgroundPoll'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import './App.css'
 import { AppNavigation } from './navigation'
-import { ChatLanding, LifePage, ProfilePage, StudioPage } from './pages/BlueHourPages'
+import { ChatLanding, LifePage, ProfilePage } from './pages/BlueHourPages'
 // Heavy routes are code-split — only the active route's chunk loads.
 // Keep AuthPage and ChatPage statically imported (they're hit immediately).
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -105,6 +105,7 @@ const MemoryVaultPage = lazy(() => import('./pages/MemoryVaultPage'))
 const CheckinPage = lazy(() => import('./pages/CheckinPage'))
 const HealthSyncPage = lazy(() => import('./pages/HealthSyncPage'))
 const ExportPage = lazy(() => import('./pages/ExportPage'))
+const StudioPage = lazy(() => import('./pages/StudioPage'))
 const HomePage = lazy(() => import('./pages/HomePage'))
 const HomeLayoutSettingsPage = lazy(() => import('./pages/HomeLayoutSettingsPage'))
 const UsagePage = lazy(() => import('./pages/UsagePage'))
