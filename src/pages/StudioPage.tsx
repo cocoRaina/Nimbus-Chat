@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'
 import { getVpsUrl } from '../storage/vpsConfig'
+import studioWindow from '../assets/studio-window.webp'
 import StudioActions from './StudioActions'
 import { supabase } from '../supabase/client'
 
@@ -111,9 +112,14 @@ function quotaLabel(duration: number | null, key: Quota['windows'][number]['key'
 }
 
 export default function StudioPage() {
+  const [query, setQuery] = useSearchParams()
+  const inConversation = query.get('view') === 'chat'
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
-  const [participants, setParticipants] = useState<Participants>('codex')
+  const participants: Participants = query.get('mode') === 'both' ? 'both' : 'codex'
+  function openConversation(mode: Participants = participants, replace = false) {
+    setQuery({ view: 'chat', mode }, { replace })
+  }
   const [patrol, setPatrol] = useState<Patrol | null>(null)
   const [quota, setQuota] = useState<Quota | null>(null)
   const [quotaFailed, setQuotaFailed] = useState(false)
@@ -245,34 +251,71 @@ export default function StudioPage() {
   const suggestedDiff = state?.messages.slice().reverse().find(({ role, speaker, text }) =>
     role === 'assistant' && !speaker && /```diff\r?\n/.test(text))?.text.match(/```diff\r?\n([\s\S]*?)\r?\n```/)?.[1]
 
-  return (
-    <main className="blue-page blue-simple studio-chat" data-nimbus-scroll="studio">
-      <header className="blue-page-heading blue-simple-heading studio-heading">
-        <h1>Studio</h1>
-        <Link to="/console">打开 Console</Link>
+  const recent = state?.messages.filter(({ role }) => role === 'user').at(-1)
+
+  if (!inConversation) return (
+    <main className="blue-page blue-simple studio-chat studio-home" data-nimbus-scroll="studio">
+      <header className="studio-banner">
+        <img src={studioWindow} alt="" fetchPriority="high" />
+        <div className="studio-banner-content">
+          <div className="studio-heading"><h1>Studio</h1><Link to="/console">Console <span aria-hidden="true">›</span></Link></div>
+          <span className="studio-repo">Nimbus-Chat · main</span>
+        </div>
       </header>
-      {hasVps && <section className="blue-surface studio-tools" aria-label="Codex 额度">
-        <header className="studio-heading">
-          <strong>Codex 额度</strong>
-          <button className="ghost" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
-        </header>
-        {quota?.windows.length ? <ul>
-          {quota.windows.map((window) => <li key={window.key}>
-            {quotaLabel(window.durationMins, window.key)} · 已用 {window.usedPercent}%
-            {window.resetsAt && <small>重置于 {new Date(window.resetsAt * 1000).toLocaleString()}</small>}
-          </li>)}
-        </ul> : <p role="status">{quotaFailed ? '暂时无法读取额度。' : quota ? '当前账号未返回额度数据。' : '正在读取额度…'}</p>}
-        {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
+      <div className="studio-modes" aria-label="选择会话模式">
+        <button type="button" onClick={() => openConversation('codex')}>
+          <span className="studio-badge" aria-hidden="true">G</span><strong>小 G</strong><span aria-hidden="true">›</span>
+        </button>
+        <button type="button" disabled={!state?.xiaojiAvailable} onClick={() => openConversation('both')}>
+          <span className="studio-badge studio-badge--peer" aria-hidden="true">合</span><strong>三方协作</strong><span aria-hidden="true">›</span>
+        </button>
+      </div>
+      {recent && <section className="studio-recent" aria-labelledby="studio-recent-title">
+        <h2 id="studio-recent-title">最近会话</h2>
+        <button type="button" onClick={() => openConversation()}>
+          <span>{recent.text}</span><span aria-hidden="true">›</span>
+        </button>
       </section>}
-      {patrol && <details className="blue-surface studio-tools">
-        <summary>VPS 巡检 · {new Date(patrol.checkedAt).toLocaleString()}</summary>
-        <ul>
-          <li>内存 {patrol.memoryUsed}% · 根磁盘 {patrol.diskUsed === null ? '未知' : patrol.diskUsed + '%'}</li>
-          <li>1 分钟平均负载 {patrol.load1}</li>
-          {patrol.services?.map(({ name, online }) => <li key={name}>{name} · {online ? '在线' : '离线'}</li>)}
-          {!patrol.services && <li>服务状态暂不可用</li>}
-        </ul>
-      </details>}
+      {!hasVps && <p><Link to="/settings/preferences?section=vps">设置 VPS 地址</Link></p>}
+      {error && <p role="status">{error}</p>}
+      {hasVps && <div className="studio-overview">
+        {patrol && <details className="studio-stat">
+          <summary><strong>VPS 巡检</strong>
+            <small>{patrol.services?.length ? patrol.services.every((service) => service.online) ? '服务在线' : '有服务离线' : '状态未知'}</small>
+          </summary>
+          <small>{new Date(patrol.checkedAt).toLocaleString()}</small>
+          <ul>
+            <li>内存 {patrol.memoryUsed}% · 根磁盘 {patrol.diskUsed === null ? '未知' : patrol.diskUsed + '%'}</li>
+            <li>1 分钟平均负载 {patrol.load1}</li>
+            {patrol.services?.map(({ name, online }) => <li key={name}>{name} · {online ? '在线' : '离线'}</li>)}
+            {!patrol.services && <li>服务状态暂不可用</li>}
+          </ul>
+        </details>}
+        <details className="studio-stat">
+          <summary><strong>Codex 额度</strong>
+            <small>{quota?.windows.length ? `已用 ${quota.windows[0].usedPercent}%` : quotaFailed ? '暂不可用' : '连接中'}</small>
+          </summary>
+          {quota?.windows.length ? <ul>
+            {quota.windows.map((window) => <li key={window.key}>
+              {quotaLabel(window.durationMins, window.key)} · 已用 {window.usedPercent}%
+              {window.resetsAt && <small>重置于 {new Date(window.resetsAt * 1000).toLocaleString()}</small>}
+            </li>)}
+          </ul> : <p role="status">{quotaFailed ? '暂时无法读取额度。' : quota ? '当前账号未返回额度数据。' : '正在读取额度…'}</p>}
+          {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
+          <button className="ghost" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
+        </details>
+      </div>}
+    </main>
+  )
+
+  return (
+    <main className="blue-page blue-simple studio-chat studio-thread" data-nimbus-scroll="studio">
+      <header className="studio-thread-header">
+        <Link to="/studio" aria-label="返回 Studio">←</Link>
+        <div><h1>{participants === 'both' ? '三方协作' : '小 G'}</h1><small>Nimbus-Chat</small></div>
+        <span className="studio-badge" aria-hidden="true">G</span>
+        {participants === 'both' && <span className="studio-badge studio-badge--peer" aria-hidden="true">机</span>}
+      </header>
       <StudioActions
         request={(signal, resource, payload) => studioRequest(signal, undefined, resource, 'codex', payload)}
         instance={state?.instance}
@@ -282,11 +325,16 @@ export default function StudioPage() {
         suggestedDiff={suggestedDiff}
       />
       <section className="blue-surface studio-conversation" aria-label="工作台会话">
-        <header><h2>协作会话</h2><small>{sending || state?.running ? '处理中…' : 'Codex · 只读工作区'}</small></header>
+        <p className="studio-thread-mode">{sending || state?.running ? '处理中…' : '只读工作区'}</p>
         {!hasVps ? <p>先在设置填写 VPS 地址，再连接阿 G。<Link to="/settings/preferences?section=vps">打开 VPS 设置</Link></p>
           : !state && !error ? <p role="status">正在连接…</p> : null}
-        {state?.messages.map(({ id, role, speaker, text, tools }) => <article key={id}>
-          {role === 'assistant' && <small>{speaker === 'xiaoji' ? '小机' : '小 G'}</small>}
+        {state?.messages.map(({ id, role, speaker, text, tools }) => <article className={`studio-turn studio-turn--${role}`} key={id}>
+          {role === 'assistant' && <div className="studio-speaker">
+            <span className={`studio-badge${speaker === 'xiaoji' ? ' studio-badge--peer' : ''}`} aria-hidden="true">
+              {speaker === 'xiaoji' ? '机' : 'G'}
+            </span>
+            <strong>{speaker === 'xiaoji' ? '小机' : '小 G'}</strong>
+          </div>}
           {tools && <ToolRecords tools={tools} />}
           {text && <p className={`studio-message studio-message--${role}`}>{text}</p>}
         </article>)}
@@ -300,9 +348,9 @@ export default function StudioPage() {
           request.current = controller
           void refresh(controller.signal)
         }}>刷新会话</button>}
-        {state && !state.blocked && <form onSubmit={(event) => void send(event)}>
+        {state && !state.blocked && <form className="studio-composer" onSubmit={(event) => void send(event)}>
           {state.xiaojiAvailable && <select aria-label="回复对象" disabled={sending}
-            value={participants} onChange={(event) => setParticipants(event.target.value as Participants)}>
+            value={participants} onChange={(event) => openConversation(event.target.value as Participants, true)}>
             <option value="codex">小 G</option>
             <option value="both">三方协作</option>
           </select>}
