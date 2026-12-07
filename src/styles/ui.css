@@ -1,22 +1,18 @@
 :root {
   /* Blue Hour palette and shared surfaces. */
-  --blue-bg: #F5F8FC;
-  --blue-light: #E0EAF6;
-  --blue-mist: #C6D8EE;
-  --blue-accent: #91B3DC;
+  --blue-bg: #F2F6FB;
+  --blue-light: #E5EEF8;
+  --blue-mist: #D5E3F2;
+  --blue-accent: #AEC7E3;
   --blue-strong: #52769E;
-  --blue-ink: #405B7E;
-  --blue-muted: #58708D;
-  --blue-card: rgba(255, 255, 255, 0.66);
-  --blue-bar: rgba(245, 248, 252, 0.94);
-  --blue-border: rgba(255, 255, 255, 0.8);
+  --blue-ink: #304A67;
+  --blue-muted: #566C86;
+  --blue-card: #FBFCFE;
+  --blue-bar: #FBFCFE;
+  --blue-border: #DCE6F1;
   --blue-divider: rgba(64, 91, 126, 0.14);
   --blue-shadow: 0 4px 20px rgba(64, 91, 126, 0.08);
   --blue-radius: 20px;
-  --blue-gradient:
-    radial-gradient(ellipse at 14% 8%, var(--blue-bg) 0%, transparent 42%),
-    linear-gradient(155deg, var(--blue-light), var(--blue-bg) 58%, var(--blue-mist));
-
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',
     Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial,
     sans-serif;
@@ -59,9 +55,7 @@
   --radius-tile: 20px;
   --radius-btn: 16px;
   --blur: 16px;
-  /* Same 160deg ice-blue gradient the standalone pages use — the chat /
-     settings shells used to run a different Tailwind-tinted gradient. */
-  --page-bg: var(--blue-gradient);
+  --page-bg: var(--blue-bg);
 
   /* Chat-specific */
   --bubble-in-bg: var(--blue-card);

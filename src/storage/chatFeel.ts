@@ -1,12 +1,13 @@
 // 聊天氛围偏好（借鉴 Tidal Echo 的 UI 细节）：
-//   - 聊天壁纸：三套纯 CSS 主题（点阵/暮色/海雾），localStorage 持久化。
+//   - 聊天壁纸：默认纯色，可选点阵、暮色和海雾，localStorage 持久化。
 //   - 消息音效：WebAudio 现场合成的软提示音（无二进制资产、无授权问题），
 //     发送上滑音、接收下滑音；跟随手机静音/震动（读 envSnapshot 缓存行）。
 import { peekEnvSnapshot } from './envState'
 
-export type WallpaperId = 'polka' | 'dusk' | 'seafog'
+export type WallpaperId = 'plain' | 'polka' | 'dusk' | 'seafog'
 
 export const WALLPAPERS: Array<{ id: WallpaperId; label: string; className: string }> = [
+  { id: 'plain', label: '浅雾蓝', className: '' },
   { id: 'polka', label: '点阵', className: 'chat-polka-dots' },
   { id: 'dusk', label: '暮色', className: 'chat-wall-dusk' },
   { id: 'seafog', label: '海雾', className: 'chat-wall-seafog' },
@@ -20,7 +21,7 @@ export const getWallpaper = (): WallpaperId => {
     const v = window.localStorage.getItem(WALL_KEY)
     if (v && WALLPAPERS.some((w) => w.id === v)) return v as WallpaperId
   } catch { /* ignore */ }
-  return 'seafog' // 默认海雾（晨雾蓝）；点阵/暮色在 ⚙️ 菜单循环切
+  return 'plain'
 }
 
 export const setWallpaper = (id: WallpaperId): void => {

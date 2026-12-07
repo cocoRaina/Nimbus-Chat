@@ -1900,7 +1900,7 @@ const ChatPage = ({
   const composerDocked = showStickerTray || openAttachMenu
   return (
     <div
-      className={`chat-page ${WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? 'chat-polka-dots'}${composerDocked ? ' has-panel' : ''}`}
+      className={`chat-page ${WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? ''}${composerDocked ? ' has-panel' : ''}`}
       style={{ '--composer-h': `${composerHeight}px` } as CSSProperties}
     >
       <header className="chat-header top-nav app-shell__header">

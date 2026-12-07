@@ -54,7 +54,7 @@ const beijingTodayKey = () =>
 function ShenmuTodayCard() {
   const [ready, setReady] = useState(false);
   const [summary, setSummary] = useState("");
-  const [detail, setDetail] = useState("");
+  const [latest, setLatest] = useState<{ time: string; note: string } | null>(null);
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -72,24 +72,19 @@ function ShenmuTodayCard() {
     const essays = essaysRes.count ?? 0;
     const moments = momentsRes.count ?? 0;
 
-    if (wakes === 0 && essays === 0) {
-      setSummary("今天还在安静地独处。");
-      setDetail("");
-    } else {
-      const parts = [`醒了 ${wakes} 次`];
-      if (essays > 0) parts.push(`写了 ${essays} 篇随笔`);
-      if (moments > 0) parts.push(`发了 ${moments} 条动态`);
-      if (msgs > 0) parts.push(`主动找你 ${msgs} 次`);
-      setSummary(parts.join(" · "));
-      if (st?.last_wake_at) {
-        const hhmm = new Intl.DateTimeFormat("zh-CN", {
-          timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false,
-        }).format(new Date(st.last_wake_at));
-        setDetail(`最近一次 ${hhmm}${st.last_note ? ` · ${st.last_note}` : ""}`);
-      } else {
-        setDetail("");
-      }
-    }
+    const parts: string[] = [];
+    if (wakes > 0) parts.push(`醒了 ${wakes} 次`);
+    if (essays > 0) parts.push(`写了 ${essays} 篇随笔`);
+    if (moments > 0) parts.push(`发了 ${moments} 条动态`);
+    if (msgs > 0) parts.push(`主动找你 ${msgs} 次`);
+    setSummary(parts.join(" · "));
+    const timestamp = isToday && st?.last_wake_at ? new Date(st.last_wake_at) : null;
+    setLatest(timestamp && !Number.isNaN(timestamp.getTime()) ? {
+      time: new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false,
+      }).format(timestamp),
+      note: st?.last_note?.trim() ?? "",
+    } : null);
     setReady(true);
   }, []);
 
@@ -104,9 +99,12 @@ function ShenmuTodayCard() {
   if (!ready) return null;
   return (
     <section className="home-shenmu glass-card">
-      <div className="home-shenmu-head"><HomeIcon name="moon" /> 沈暮的独处动态</div>
-      <div className="home-shenmu-line">{summary}</div>
-      {detail ? <div className="home-shenmu-detail">{detail}</div> : null}
+      <div className="home-journal-art home-journal-art--activity" aria-hidden="true" />
+      <div className="home-journal-copy">
+        <div className="home-shenmu-head">沈暮的独处动态 {latest && <time>{latest.time}</time>}</div>
+        <div className="home-shenmu-line">{latest?.note || summary || "今天还在安静地独处。"}</div>
+        {latest?.note && summary && <div className="home-shenmu-detail">{summary}</div>}
+      </div>
     </section>
   );
 }
@@ -134,7 +132,7 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
         // 只显示今天的碎碎念（day_key===今天）。
         const fresh = row?.day_key === todayKey;
         const text = fresh ? (row?.mood?.trim() || row?.last_note?.trim() || "") : "";
-        if (text) setMood(text);
+        setMood(text);
       });
   }, [variant]);
 
@@ -155,10 +153,11 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
         className="home-mood home-card2 home-card2--tap glass-card"
         onClick={() => navigate("/snacks?view=mood")}
       >
-        <div className="home-card2-label">碎碎念 <HomeIcon name="note" /></div>
-        <div className="home-card2-main">
-          <span className="home-card2-text home-card2-text--mood">{mood || "安静待着"}</span>
+        <div className="home-journal-copy">
+          <div className="home-card2-label">碎碎念 <HomeIcon name="note" /></div>
+          <div className="home-card2-text home-card2-text--mood">{mood || "今天还没有碎碎念。"}</div>
         </div>
+        <div className="home-journal-art home-journal-art--note" aria-hidden="true" />
       </button>
   );
 }
