@@ -27,6 +27,24 @@ import { supabase } from "../supabase/client";
 import { fetchCurrentWeather, peekCachedWeather, type WeatherSnapshot } from "../storage/weather";
 import "./HomePage.css";
 
+const iconPaths = {
+  edit: "M12 5v14M5 12h14",
+  done: "m5 12 4 4L19 6",
+  settings: "M9 3h6l1 3 3 1 2 4-2 2v4l-4 3-3-1-3 1-4-3v-4l-2-2 2-4 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  person: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2",
+  heart: "M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z",
+  moon: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11Z",
+  note: "M4 20 21 3M7 17c-4-7 2-14 14-14-1 10-6 14-14 14Z",
+  cloud: "M7 18h11a4 4 0 1 0-1-8 6 6 0 0 0-11 1 3.5 3.5 0 0 0 1 7Z",
+  sun: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z",
+  rain: "M7 15h11a4 4 0 1 0-1-8A6 6 0 0 0 6 8a3.5 3.5 0 0 0 1 7Zm2 3-1 3m6-3-1 3m6-3-1 3",
+} as const;
+
+function HomeIcon({ name }: { name: keyof typeof iconPaths }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]} /></svg>;
+}
+
 // 沈暮今天动态：把它自主唤醒的活动（醒了几次 / 写了几篇随笔 / 主动找你几次 +
 // 最近一次几点、干了啥）摊在主页——不然它不主动提，用户根本不知道它出去过。
 const beijingTodayKey = () =>
@@ -54,7 +72,7 @@ function ShenmuTodayCard() {
     const moments = momentsRes.count ?? 0;
 
     if (wakes === 0 && essays === 0) {
-      setSummary("今天还在自己待着——它挑你不在的时候才出来转转 🌙");
+      setSummary("今天还在安静地独处。");
       setDetail("");
     } else {
       const parts = [`醒了 ${wakes} 次`];
@@ -85,7 +103,7 @@ function ShenmuTodayCard() {
   if (!ready) return null;
   return (
     <section className="home-shenmu glass-card">
-      <div className="home-shenmu-head">🌙 沈暮今天</div>
+      <div className="home-shenmu-head"><HomeIcon name="moon" /> 沈暮的独处动态</div>
       <div className="home-shenmu-line">{summary}</div>
       {detail ? <div className="home-shenmu-detail">{detail}</div> : null}
     </section>
@@ -119,45 +137,29 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
       });
   }, [variant]);
 
-  const dateLabel = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
-  const wxEmoji = weatherEmoji(wx?.condition);
-  const wxText = wx
-    ? [wx.city, wx.condition, `${wx.temperatureC}°C`].filter(Boolean).join(" · ")
-    : "定位中…";
+  const weatherIcon = /晴/.test(wx?.condition ?? "") ? "sun" : /雨|雷|雪/.test(wx?.condition ?? "") ? "rain" : "cloud";
 
   return variant === "weather" ? (
-      <div className="home-card2 glass-card">
-        <div className="home-card2-label">今日天气</div>
-        <div className="home-card2-main">
-          <span className="home-card2-icon">{wxEmoji}</span>
-          <span className="home-card2-text">{wxText}</span>
-        </div>
-        <div className="home-card2-sub">{dateLabel}</div>
+    <section className="home-weather home-card2 glass-card" aria-label="今日天气">
+      <div className="home-card2-label">{wx?.city || "今日天气"}</div>
+      <div className="home-weather-reading">
+        <strong>{wx ? `${Math.round(wx.temperatureC)}°` : "—"}</strong>
+        <HomeIcon name={weatherIcon} />
       </div>
+      <div className="home-card2-sub">{wx?.condition || "等待天气数据"}</div>
+    </section>
   ) : (
       <button
         type="button"
-        className="home-card2 home-card2--tap glass-card"
+        className="home-mood home-card2 home-card2--tap glass-card"
         onClick={() => navigate("/snacks?view=mood")}
       >
-        <div className="home-card2-label">碎碎念</div>
+        <div className="home-card2-label">碎碎念 <HomeIcon name="note" /></div>
         <div className="home-card2-main">
           <span className="home-card2-text home-card2-text--mood">{mood || "安静待着"}</span>
         </div>
-        <div className="home-card2-sub">点一下看沈暮碎碎念 ›</div>
       </button>
   );
-}
-
-// 天气文字 → 一个应景 emoji（和风返回中文天气文字）。
-function weatherEmoji(cond?: string): string {
-  const c = cond ?? "";
-  if (/晴/.test(c)) return "☀️";
-  if (/雷/.test(c)) return "⛈️";
-  if (/雪/.test(c)) return "🌨️";
-  if (/雨/.test(c)) return "🌧️";
-  if (/雾|霾/.test(c)) return "🌫️";
-  return "⛅";
 }
 
 // 重要的日子：本地存储（只属于首页，不动别的存储文件），可在「编辑首页」里增删改。
@@ -243,7 +245,7 @@ function initialLayout(): HomeSettingsState {
   return { ...saved, iconOrder: saved?.iconOrder ?? [], pages: [{ widgets, widgetOrder: widgets.map(({ id }) => id) }] };
 }
 
-const HomeCoupleCard = () => {
+const HomeCoupleCard = ({ days }: { days?: number }) => {
   const myAvatar = useState(() => localStorage.getItem('my-homepage-avatar'))[0]
   const claudeAvatar = useState(() => localStorage.getItem('syzygy-homepage-avatar'))[0]
   return (
@@ -251,21 +253,17 @@ const HomeCoupleCard = () => {
       <div className="home-couple__side">
         {claudeAvatar
           ? <img src={claudeAvatar} alt="Claude" className="home-couple__avatar" />
-          : <div className="home-couple__avatar home-couple__avatar--empty">🤍</div>}
+          : <div className="home-couple__avatar home-couple__avatar--empty"><HomeIcon name="person" /></div>}
       </div>
       <div className="home-couple__center">
-        <svg viewBox="0 0 90 28" className="home-couple__ecg" aria-hidden="true">
-          <polyline points="0,14 18,14 22,3 27,25 31,7 35,14 44,14"
-            stroke="#C5D6EC" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          <polyline points="46,14 55,14 59,3 64,25 68,7 72,14 90,14"
-            stroke="#C5D6EC" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <span className="home-couple__heart" aria-hidden="true">🩷</span>
+        <span>我们在一起</span>
+        <HomeIcon name="heart" />
+        {days !== undefined && <span className="home-couple__count"><strong>{days}</strong> 天</span>}
       </div>
       <div className="home-couple__side">
         {myAvatar
           ? <img src={myAvatar} alt="我" className="home-couple__avatar" />
-          : <div className="home-couple__avatar home-couple__avatar--empty">🐱</div>}
+          : <div className="home-couple__avatar home-couple__avatar--empty"><HomeIcon name="person" /></div>}
       </div>
     </div>
   )
@@ -469,11 +467,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
 
   const cards = {
     couple: <section className="home-hero glass-card">
-      <HomeCoupleCard />
-      <div className="hero-days">
-        {togetherElapsed ? <strong className="hero-days-num">{togetherElapsed.days}</strong> : null}
-        <span className="hero-days-label">{togetherElapsed ? "天 · 在一起" : "在一起"}</span>
-      </div>
+      <HomeCoupleCard days={togetherElapsed?.days} />
     </section>,
     checkin: <section className="home-hero home-checkin glass-card">
       <div className="home-card2-label">每日打卡</div>
@@ -502,7 +496,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
         onClick={() => void handleQuickCheckin()}
         disabled={todayChecked || checkinBusy || !user}
       >
-        {todayChecked ? "今日已陪伴 💖" : checkinBusy ? "打卡中…" : "今日打卡 💗"}
+        {todayChecked ? "今日已打卡" : checkinBusy ? "打卡中…" : "今日打卡"}
       </button>
     </section>,
     weather: <WeatherMoodCard variant="weather" />,
@@ -521,7 +515,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
               </div>
             </div>
             <div className="home-dates-cd">
-              {d.left === 0 ? <b>就是今天 🎉</b> : <>还有 <b>{d.left}</b> 天</>}
+              {d.left === 0 ? <b>就是今天</b> : <>还有 <b>{d.left}</b> 天</>}
             </div>
           </div>
         ))}
@@ -650,31 +644,20 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
 
               {/* Top bar */}
               <div className="home-topbar">
-                {!isSettingsPage ? (
-                  <button
-                    type="button"
-                    className="home-topbar-menu"
-                    onClick={() => setEditMode((v) => !v)}
-                    aria-label={editMode ? "完成编辑" : "编辑首页"}
-                    aria-pressed={editMode}
-                  >
-                    {editMode ? "✓" : "＋"}
-                  </button>
-                ) : (
-                  <span />
-                )}
                 <div className="home-title">
-                  <p className="home-date-label">{now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" })}</p>
-                  <h1>Nimbus</h1>
+                  <div className="home-date-line">
+                    <h1 aria-label="Nimbus · 今天">{String(now.getMonth() + 1).padStart(2, "0")}/{String(now.getDate()).padStart(2, "0")}</h1>
+                    <span>{now.toLocaleDateString("zh-CN", { weekday: "short" })}</span>
+                  </div>
+                  <p className="home-date-label">{togetherElapsed ? `在一起的第 ${togetherElapsed.days} 天` : "Nimbus"}</p>
                 </div>
-                <button
-                  type="button"
-                  className="home-topbar-settings"
-                  onClick={() => navigate("/settings")}
-                  aria-label="设置"
-                >
-                  ⚙️
-                </button>
+                <div className="home-topbar-actions">
+                  {!isSettingsPage && <button type="button" className="home-topbar-menu"
+                    onClick={() => setEditMode((v) => !v)} aria-label={editMode ? "完成编辑" : "编辑首页"}
+                    aria-pressed={editMode}><HomeIcon name={editMode ? "done" : "edit"} /></button>}
+                  <button type="button" className="home-topbar-settings" onClick={() => navigate("/settings")}
+                    aria-label="设置"><HomeIcon name="settings" /></button>
+                </div>
               </div>
 
               <div className="home-pages" onTouchStart={(event) => {
