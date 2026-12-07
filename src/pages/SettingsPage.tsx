@@ -95,11 +95,16 @@ const SettingsPage = ({
 }: SettingsPageProps) => {
   const goBack = useAppBack('/settings')
   const [params] = useSearchParams()
-  const section = params.get('section')
-  useEffect(() => {
-    if (!ready || !section) return
-    document.getElementById(`preferences-${section}`)?.scrollIntoView({ block: 'start' })
-  }, [ready, section])
+  const titles = {
+    appearance: '头像',
+    models: '模型与 API',
+    voice: '语音',
+    weather: '天气',
+    vps: 'VPS 配置',
+    advanced: '高级设置',
+  }
+  const section = (Object.keys(titles) as (keyof typeof titles)[])
+    .find((key) => key === params.get('section')) ?? 'advanced'
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -154,8 +159,8 @@ const SettingsPage = ({
     setSelfHealResetStatus('done')
   }, [])
   const [avatarSectionExpanded, setAvatarSectionExpanded] = useState(section === 'appearance')
-  const [ttsSectionExpanded, setTtsSectionExpanded] = useState(false)
-  const [weatherSectionExpanded, setWeatherSectionExpanded] = useState(false)
+  const [ttsSectionExpanded, setTtsSectionExpanded] = useState(section === 'voice')
+  const [weatherSectionExpanded, setWeatherSectionExpanded] = useState(section === 'weather')
   const [qweatherHost, setQweatherHost] = useState(() => getQWeatherCredential()?.apiHost ?? '')
   const [qweatherPem, setQweatherPem] = useState(() => getQWeatherCredential()?.privateKeyPem ?? '')
   const [qweatherPemVisible, setQweatherPemVisible] = useState(false)
@@ -1016,15 +1021,10 @@ const SettingsPage = ({
           >
             ‹
           </button>
-          <h1 className="ui-title">Settings</h1>
+          <h1 className="ui-title">{titles[section]}</h1>
           <span className="header-spacer" />
         </header>
         <div className="settings-page app-shell__content">
-          <div className="settings-ribbon-divider" aria-hidden="true">
-            <span className="settings-ribbon-line" />
-            <span className="settings-ribbon-icon">🎀</span>
-            <span className="settings-ribbon-line" />
-          </div>
           <div className="settings-loading">正在加载设置...</div>
         </div>
       </div>
@@ -1042,18 +1042,14 @@ const SettingsPage = ({
         >
           ‹
         </button>
-        <h1 className="ui-title">Settings</h1>
+        <h1 className="ui-title">{titles[section]}</h1>
         <span className="header-spacer" />
       </header>
 
       <div className="settings-page app-shell__content">
-        <div className="settings-ribbon-divider" aria-hidden="true">
-          <span className="settings-ribbon-line" />
-          <span className="settings-ribbon-icon">☁</span>
-          <span className="settings-ribbon-line" />
-        </div>
 
         <div className="settings-group" role="list">
+      {section === 'appearance' ? (<>
       <section id="preferences-appearance" className="settings-section" role="listitem">
         <button
           type="button"
@@ -1083,9 +1079,8 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-        </div>
-
-        <div className="settings-group" role="list">
+      </>) : null}
+      {section === 'models' ? (<>
       <section id="preferences-models" className="settings-section" role="listitem">
         <button
           type="button"
@@ -1477,7 +1472,8 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
+      </>) : null}
+      {section === 'voice' ? (<>
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -1650,7 +1646,8 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
+      </>) : null}
+      {section === 'weather' ? (<>
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -1781,7 +1778,8 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
+      </>) : null}
+      {section === 'advanced' ? (<>
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -1879,7 +1877,6 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2002,7 +1999,6 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2102,7 +2098,6 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2209,7 +2204,6 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2321,10 +2315,8 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-
-        </div>
-
-        <div className="settings-group" role="list">
+      </>) : null}
+      {section === 'vps' ? (<>
       <section id="preferences-vps" className="settings-section" role="listitem">
         <button
           type="button"
@@ -2421,6 +2413,7 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
+      </>) : null}
         </div>
 
         <p style={{ textAlign: 'center', opacity: 0.5, fontSize: 12, margin: '24px 0 8px', userSelect: 'text' }}>

@@ -6332,6 +6332,7 @@ TOOL_SEARCH_HANDOFF,
           element={
             <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
               <SettingsPage
+                key={location.search}
                 user={user}
                 settings={userSettings}
                 ready={settingsReady}

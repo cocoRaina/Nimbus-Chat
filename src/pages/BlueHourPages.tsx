@@ -118,7 +118,6 @@ export function SettingsLanding() {
         <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button><h1>Settings</h1>
       </header>
       <div className="blue-settings-list">
-        <Link className="blue-surface blue-settings-row" to={preference}><span><strong>语音、天气与其他设置</strong><small>包含推送与高级选项</small></span><span aria-hidden="true">›</span></Link>
         <div className="blue-surface blue-settings-group">
           <strong>外观与主题</strong>
           <div><Link to="/home-layout">首页与壁纸</Link><Link to={`${preference}?section=appearance`}>头像</Link></div>
@@ -126,10 +125,15 @@ export function SettingsLanding() {
         <Link className="blue-surface blue-settings-row" to={`${preference}?section=models`}><span><strong>模型与 API</strong><small>默认聊天模型与供应商</small></span><span aria-hidden="true">›</span></Link>
         <div className="blue-surface blue-settings-group">
           <span className="blue-settings-status"><strong>VPS 与控制台</strong><small>{isVpsConfigured() ? '已配置' : '未配置'}</small></span>
-          <div><Link to={`${preference}?section=vps`}>连接配置</Link><Link to="/console">打开控制台</Link></div>
+          <div><Link to={`${preference}?section=vps`}>连接配置与推送</Link><Link to="/console">打开控制台</Link></div>
         </div>
         <Link className="blue-surface blue-settings-row" to="/usage"><span><strong>用量与诊断</strong><small>用量、错误与运行记录</small></span><span aria-hidden="true">›</span></Link>
+        <div className="blue-surface blue-settings-group">
+          <strong>语音与天气</strong>
+          <div><Link to={`${preference}?section=voice`}>语音</Link><Link to={`${preference}?section=weather`}>天气</Link></div>
+        </div>
         <Link className="blue-surface blue-settings-row" to="/export"><span><strong>数据与导出</strong><small>查看原有导出选项</small></span><span aria-hidden="true">›</span></Link>
+        <Link className="blue-surface blue-settings-row" to={`${preference}?section=advanced`}><span><strong>高级设置</strong><small>思考、记忆、人设与自主唤醒</small></span><span aria-hidden="true">›</span></Link>
       </div>
     </main>
   )
