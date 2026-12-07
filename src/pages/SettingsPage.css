@@ -23,35 +23,6 @@
 }
 
 
-.settings-ribbon-divider {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  width: calc(100% - 32px);
-  margin: 0 16px 10px;
-}
-
-.settings-ribbon-line {
-  width: 100%;
-  height: 1px;
-  border-bottom: 2px dashed rgba(197, 214, 236, 0.6);
-}
-
-.settings-ribbon-icon {
-  padding: 0 12px;
-  font-size: 1rem;
-  line-height: 1;
-}
-.settings-page .settings-group {
-  margin: 0 16px;
-  background: var(--blue-card);
-  border: 1px solid var(--blue-border);
-  border-radius: var(--blue-radius);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-soft);
-  overflow: visible;
-}
-
 .settings-header {
   display: flex;
   align-items: center;
@@ -195,26 +166,6 @@
 
 .settings-page .collapse-header[aria-expanded='true'] .collapse-indicator {
   transform: rotate(90deg);
-}
-
-.accordion-content {
-  background: rgba(244, 248, 252, 0.6);
-  border: none;
-  border-radius: 0;
-  padding: 14px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: none;
-  overflow: visible;
-}
-
-@media (max-width: 560px) {
-  .accordion-content {
-    transition: none;
-    max-height: none;
-    overflow: visible;
-  }
 }
 
 .nested-prompt-title {
@@ -586,4 +537,39 @@
 
 .settings-avatar-item .profile-avatar-input {
   display: none;
+}
+
+.settings-page {
+  gap: 0;
+  padding: 16px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.settings-page > .settings-section,
+.settings-category-list {
+  width: min(100%, 580px);
+  min-width: 0;
+  margin-inline: auto;
+}
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-form :is(input, select, textarea, button) { min-width: 0; max-width: 100%; }
+.settings-form :is(label, p, .settings-hint) { overflow-wrap: anywhere; }
+.settings-category-list a {
+  display: flex;
+  justify-content: space-between;
+  padding: 14px 2px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--blue-divider);
+  color: var(--blue-ink);
+  text-decoration: none;
+}
+@media (max-width: 560px) {
+  .settings-form .model-select-row { display: flex; flex-wrap: wrap; align-items: center; }
+  .settings-form .model-select-row label { flex-basis: 100%; }
+  .settings-form .model-select-row :is(select, input) { flex: 1 1 160px; }
+  .settings-form :is(.field-group, .model-select-card, .compression-fields) { min-width: 0; }
+  .settings-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
 }

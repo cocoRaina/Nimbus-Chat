@@ -877,11 +877,11 @@
 .time-separator {
   align-self: center;
   font-size: 11px;
-  color: var(--text-subtle, var(--ab-accent));
-  background: var(--separator-bg);
-  padding: 4px 10px;
-  border-radius: 999px;
-  margin: 18px 0 6px;
+  color: #4f5b68;
+  background: rgba(101, 112, 124, .14);
+  padding: 3px 8px;
+  border-radius: 4px;
+  margin: 16px 0 8px;
   user-select: none;
 }
 

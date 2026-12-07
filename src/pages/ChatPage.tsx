@@ -476,6 +476,19 @@ const formatSeparatorTime = (iso: string) => {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hhmm}`
 }
 
+export function getChatListPreview(message: ChatMessage): string | undefined {
+  if (message.pending || message.meta?.streaming || isUserReactionMessage(message.content)) return
+  const attachment = message.meta?.attachments?.[0]
+  if (attachment) return attachment.type === 'image' ? '［图片］' : '［语音］'
+  if (isCallEventMessage(message.content)) return '［通话］'
+  const content = stripCallMarkers(stripReactionTokens(message.content))
+    .replace(/<(?:think|thinking|reasoning)>[\s\S]*?(?:<\/(?:think|thinking|reasoning)>|$)/gi, '')
+  const segment = splitAssistantSegments(content)
+    .flatMap((entry) => entry.type === 'text' ? splitStickerSegments(entry.text) : [entry])[0]
+  if (segment?.type === 'text') return segment.text.trim().replace(/\s+/g, ' ').slice(0, 100) || undefined
+  if (segment) return segment.type === 'voice' ? '［语音］' : '［贴纸］'
+}
+
 const TimeSeparator = memo(function TimeSeparator({ timestamp }: { timestamp: string }) {
   return <div className="time-separator">{formatSeparatorTime(timestamp)}</div>
 })
@@ -2129,7 +2142,8 @@ const ChatPage = ({
               : Infinity
             // Show a centred timestamp when the very first displayed message
             // arrives or when there's a noticeable gap (>5min) from previous.
-            const showSeparator = !prev || gapMs > 5 * 60 * 1000
+            const showSeparator = !prev || gapMs > 5 * 60 * 1000 ||
+              new Date(prev.createdAt).toDateString() !== new Date(message.createdAt).toDateString()
             // Same-sender messages within 1 min hug each other tight.
             const groupWithPrevious =
               !!prev && prev.role === message.role && !showSeparator && gapMs < 60 * 1000

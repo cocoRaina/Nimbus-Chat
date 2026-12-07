@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
@@ -93,7 +93,6 @@ const SettingsPage = ({
   onSaveSyzygyPostPrompt,
   onSaveSyzygyReplyPrompt,
 }: SettingsPageProps) => {
-  const goBack = useAppBack('/settings')
   const [params] = useSearchParams()
   const titles = {
     appearance: '头像',
@@ -102,9 +101,17 @@ const SettingsPage = ({
     weather: '天气',
     vps: 'VPS 配置',
     advanced: '高级设置',
+    generation: '生成与思考',
+    compression: '上下文压缩',
+    memory: '自动记忆提取',
+    wake: '自主唤醒',
+    persona: '人设与主页文案',
   }
   const section = (Object.keys(titles) as (keyof typeof titles)[])
     .find((key) => key === params.get('section')) ?? 'advanced'
+  const advancedSections = ['generation', 'compression', 'memory', 'wake', 'persona'] as const
+  const isAdvancedDetail = advancedSections.some((key) => key === section)
+  const goBack = useAppBack(isAdvancedDetail ? '/settings/preferences?section=advanced' : '/settings')
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -118,10 +125,6 @@ const SettingsPage = ({
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
   const [draftSummarizerModel, setDraftSummarizerModel] = useState<string | null>(null)
   const [draftSummarizerProvider, setDraftSummarizerProvider] = useState<ProviderId>('openrouter')
-  const [generationSectionExpanded, setGenerationSectionExpanded] = useState(false)
-  const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(false)
-  const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(false)
-  const [openRouterKeySectionExpanded, setOpenRouterKeySectionExpanded] = useState(section === 'models')
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
   const [openRouterApiKeyInput, setOpenRouterApiKeyInput] = useState(() => getOpenRouterApiKey())
   const [openRouterApiKeyVisible, setOpenRouterApiKeyVisible] = useState(false)
@@ -158,9 +161,6 @@ const SettingsPage = ({
     setSelfHealHosts(getRelaySelfHealHosts())
     setSelfHealResetStatus('done')
   }, [])
-  const [avatarSectionExpanded, setAvatarSectionExpanded] = useState(section === 'appearance')
-  const [ttsSectionExpanded, setTtsSectionExpanded] = useState(section === 'voice')
-  const [weatherSectionExpanded, setWeatherSectionExpanded] = useState(section === 'weather')
   const [qweatherHost, setQweatherHost] = useState(() => getQWeatherCredential()?.apiHost ?? '')
   const [qweatherPem, setQweatherPem] = useState(() => getQWeatherCredential()?.privateKeyPem ?? '')
   const [qweatherPemVisible, setQweatherPemVisible] = useState(false)
@@ -222,26 +222,23 @@ const SettingsPage = ({
   const [syzygyPostStatus, setSyzygyPostStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [syzygyReplyStatus, setSyzygyReplyStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [showUnsavedPromptDialog, setShowUnsavedPromptDialog] = useState(false)
-  const [memoryExtractSectionExpanded, setMemoryExtractSectionExpanded] = useState(false)
   // 自主唤醒（服务端 autonomous_state：enabled / wake_provider / max_wakes_per_day）
-  const [vpsSectionExpanded, setVpsSectionExpanded] = useState(section === 'vps')
   const [vpsUrl, setVpsUrl] = useState(() => getVpsUrl())
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(() => isPushSubscribed())
   const [pushBusy, setPushBusy] = useState(false)
-  const [wakeSectionExpanded, setWakeSectionExpanded] = useState(false)
   const [wakeConfig, setWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
   const [draftWakeConfig, setDraftWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
   const [wakeStatus, setWakeStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [wakeError, setWakeError] = useState<string | null>(null)
 
-  // 首次展开「自主唤醒」板块时从服务端拉一次配置（避免每次进设置页都查库）。
+  // 进入「自主唤醒」页面时从服务端拉一次配置（避免每次进设置页都查库）。
   // 用 ref 标「已加载」而不是把 wakeStatus 放进依赖——否则 setWakeStatus('loading')
   // 会让 effect 重跑，重跑的 cleanup 把自己这次请求 cancel 掉，状态永远停在 loading。
   const wakeLoadedRef = useRef(false)
   useEffect(() => {
-    if (!wakeSectionExpanded || wakeLoadedRef.current) return
+    if (section !== 'wake' || wakeLoadedRef.current) return
     let cancelled = false
     setWakeStatus('loading')
     void fetchAutonomousWakeConfig()
@@ -258,7 +255,7 @@ const SettingsPage = ({
     return () => {
       cancelled = true
     }
-  }, [wakeSectionExpanded])
+  }, [section])
 
   const hasUnsavedWake =
     draftWakeConfig.enabled !== wakeConfig.enabled ||
@@ -1048,24 +1045,18 @@ const SettingsPage = ({
 
       <div className="settings-page app-shell__content">
 
-        <div className="settings-group" role="list">
-      {section === 'appearance' ? (<>
-      <section id="preferences-appearance" className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setAvatarSectionExpanded((current) => !current)}
-          aria-expanded={avatarSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🖼️</span>
-            <h2 className="ui-title">头像</h2>
-            <p>点击上传，右上角 × 删除。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {avatarSectionExpanded ? (
-          <div className="accordion-content">
+        {section === 'advanced' ? (
+          <nav className="settings-category-list" aria-label="高级设置分类">
+            {advancedSections.map((key) => (
+              <Link key={key} to={`/settings/preferences?section=${key}`}>
+                {titles[key]} <span aria-hidden="true">›</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+      {section === 'appearance' ? (
+      <section id="preferences-appearance" className="settings-section">
+          <div className="settings-form">
             <div className="settings-avatar-section">
               <div className="settings-avatar-item">
                 <span className="settings-avatar-label">我的头像</span>
@@ -1077,26 +1068,11 @@ const SettingsPage = ({
               </div>
             </div>
           </div>
-        ) : null}
       </section>
-      </>) : null}
-      {section === 'models' ? (<>
-      <section id="preferences-models" className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setOpenRouterKeySectionExpanded((current) => !current)}
-          aria-expanded={openRouterKeySectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🔑</span>
-            <h2 className="ui-title">模型 & API</h2>
-            <p>提供商 · 密钥 · 模型库。Key 仅存本地。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {openRouterKeySectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'models' ? (
+      <section id="preferences-models" className="settings-section">
+          <div className="settings-form">
             <div className="model-select-card">
               <label>当前使用的 API</label>
               <div className="system-prompt-actions" role="radiogroup" aria-label="API 提供商">
@@ -1470,26 +1446,11 @@ const SettingsPage = ({
               </>
             ) : null}
           </div>
-        ) : null}
       </section>
-      </>) : null}
-      {section === 'voice' ? (<>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setTtsSectionExpanded((current) => !current)}
-          aria-expanded={ttsSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🔊</span>
-            <h2 className="ui-title">语音（TTS · MiniMax / ElevenLabs）</h2>
-            <p>开启后，AI 用 [voice]…[/voice] 包起来的内容会显示成语音条（点播才合成，可转文字）。两家供应商二选一，各自的配置分开保存。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {ttsSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'voice' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <label className="header-menu-toggle" style={{ paddingLeft: 0 }}>
               <input
                 type="checkbox"
@@ -1644,26 +1605,11 @@ const SettingsPage = ({
             </label>
             <span className="settings-hint">聊天里说「开勿扰」也能切。</span>
           </div>
-        ) : null}
       </section>
-      </>) : null}
-      {section === 'weather' ? (<>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setWeatherSectionExpanded((current) => !current)}
-          aria-expanded={weatherSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🌤️</span>
-            <h2 className="ui-title">天气</h2>
-            <p>填入和风天气 Key 后精度更好（国内数据源）；不填自动用 Open-Meteo。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {weatherSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'weather' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <span className="settings-hint">第一栏填专属 API Host（形如 abc123.qweatherapi.com，不填会 403），第二栏填16进制 API Key。Ed25519 才需下面的 PEM+凭据ID+项目ID。</span>
 
             <label htmlFor="qweather-host">API Host（控制台「设置」页）</label>
@@ -1776,26 +1722,11 @@ const SettingsPage = ({
               </button>
             </div>
           </div>
-        ) : null}
       </section>
-      </>) : null}
-      {section === 'advanced' ? (<>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setGenerationSectionExpanded((current) => !current)}
-          aria-expanded={generationSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🎛️</span>
-            <h2 className="ui-title">生成 & 思考</h2>
-            <p>采样参数（温度/Top P/最大 tokens）与聊天思考链开关。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {generationSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'generation' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <div className="field-group">
               <label htmlFor="temperature">温度 (0 - 2)</label>
               <input
@@ -1875,24 +1806,11 @@ const SettingsPage = ({
             </div>
             <p className="field-help">开启后，任何模型都<strong>不再发送原生 thinking 参数</strong>（reasoning:…），只靠给模型的 &lt;thinking&gt; 标签提醒来产生思考链，前端把标签折进思考面板。适合原生思考会 400/卡死的模型/中转（如某些中转的 opus-5）。关闭则为默认：支持的模型走原生思考、手写标签兜底。注意：opus-5 系列即使关掉此开关也已被内置名单强制走手写。</p>
           </div>
-        ) : null}
       </section>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setCompressionSectionExpanded((current) => !current)}
-          aria-expanded={compressionSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🧩</span>
-            <h2 className="ui-title">上下文压缩</h2>
-            <p>配置压缩触发阈值、保留条数与摘要模型。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {compressionSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'compression' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <div className="compression-fields">
             <label className="toggle-control" htmlFor="compressionEnabled">
               <input
@@ -1997,24 +1915,11 @@ const SettingsPage = ({
               {generationStatus === 'error' ? <span className="field-error">{generationError}</span> : null}
             </div>
           </div>
-        ) : null}
       </section>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setMemoryExtractSectionExpanded((current) => !current)}
-          aria-expanded={memoryExtractSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">✨</span>
-            <h2 className="ui-title">自动记忆提取</h2>
-            <p>聊天时自动提取长期记忆，写入记忆库。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {memoryExtractSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'memory' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <div className="field-group">
               <label htmlFor="autoExtractEnabled">自动提取</label>
               <label className="toggle-control">
@@ -2096,24 +2001,11 @@ const SettingsPage = ({
               {extractStatus === 'error' ? <span className="field-error">保存失败</span> : null}
             </div>
           </div>
-        ) : null}
       </section>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setWakeSectionExpanded((current) => !current)}
-          aria-expanded={wakeSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🌙</span>
-            <h2 className="ui-title">自主唤醒</h2>
-            <p>她不在时自己醒来过日子——走哪个站、每天醒几次。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {wakeSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'wake' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             {wakeStatus === 'loading' ? (
               <span className="settings-hint">读取中…</span>
             ) : (
@@ -2202,24 +2094,11 @@ const SettingsPage = ({
               </>
             )}
           </div>
-        ) : null}
       </section>
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setSystemPromptSectionExpanded((current) => !current)}
-          aria-expanded={systemPromptSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">📝</span>
-            <h2 className="ui-title">人设 & 主页文案</h2>
-            <p>全局系统提示词，以及我的主页 / TA的主页的发帖·回复文案。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {systemPromptSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'persona' ? (
+      <section className="settings-section">
+          <div className="settings-form">
             <textarea
               className="system-prompt"
               placeholder="例如：你是一个耐心的助手，请用简洁的方式回答。"
@@ -2313,26 +2192,11 @@ const SettingsPage = ({
               {syzygyReplyStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
             </div>
           </div>
-        ) : null}
       </section>
-      </>) : null}
-      {section === 'vps' ? (<>
-      <section id="preferences-vps" className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setVpsSectionExpanded((current) => !current)}
-          aria-expanded={vpsSectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🖥️</span>
-            <h2 className="ui-title">VPS 配置</h2>
-            <p>操作台地址与 API 密钥。仅存本地。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {vpsSectionExpanded ? (
-          <div className="accordion-content">
+      ) : null}
+      {section === 'vps' ? (
+      <section id="preferences-vps" className="settings-section">
+          <div className="settings-form">
             <label htmlFor="vpsUrl">VPS 地址</label>
             <input
               id="vpsUrl"
@@ -2411,10 +2275,8 @@ const SettingsPage = ({
               </div>
             )}
           </div>
-        ) : null}
       </section>
-      </>) : null}
-        </div>
+      ) : null}
 
         <p style={{ textAlign: 'center', opacity: 0.5, fontSize: 12, margin: '24px 0 8px', userSelect: 'text' }}>
           构建 {__BUILD_ID__}

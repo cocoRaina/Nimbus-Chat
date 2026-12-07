@@ -229,3 +229,40 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
   background: var(--blue-bg);
   box-shadow: none;
 }
+
+.blue-chat-search {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--blue-border);
+  border-radius: 12px;
+  background: var(--blue-card);
+  color: var(--blue-ink);
+  font: inherit;
+}
+.blue-conversations { margin: 10px 0 0; padding: 0; list-style: none; }
+.blue-conversations li + li { border-top: 1px solid var(--blue-divider); }
+.blue-conversations a {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 66px;
+  color: inherit;
+  text-decoration: none;
+}
+.blue-conversation-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--blue-light);
+}
+.blue-conversation-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.blue-conversation-copy { display: grid; gap: 3px; min-width: 0; }
+.blue-conversation-copy > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.blue-conversation-copy strong { font-size: 15px; }
+.blue-conversations :is(small, time) { font-size: 12px; color: var(--blue-muted); }
+.blue-conversations time { align-self: start; margin-top: 14px; }

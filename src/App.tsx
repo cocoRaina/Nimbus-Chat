@@ -6207,7 +6207,7 @@ TOOL_SEARCH_HANDOFF,
         />
         <Route path="/chats" element={
           <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
-            <ChatLanding sessions={sessions} ready={sessionsReady} />
+            <ChatLanding sessions={sessions} messages={messages} ready={sessionsReady} onCreate={createSessionEntry} />
           </RequireAuth>
         } />
         <Route path="/studio" element={

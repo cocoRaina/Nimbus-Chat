@@ -1,22 +1,84 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
-import type { ChatSession } from '../types'
+import type { ChatMessage, ChatSession } from '../types'
 import { fetchRecentCheckins } from '../storage/supabaseSync'
 import { isVpsConfigured } from '../storage/vpsConfig'
 import { useAppBack } from '../navigation'
+import { getChatListPreview } from './ChatPage'
 
-export function ChatLanding({ sessions, ready }: { sessions: ChatSession[]; ready: boolean }) {
+export function ChatLanding({ sessions, messages, ready, onCreate }: {
+  sessions: ChatSession[]
+  messages: ChatMessage[]
+  ready: boolean
+  onCreate: () => Promise<ChatSession>
+}) {
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const avatar = localStorage.getItem('syzygy-homepage-avatar')
+  const recent = useMemo(() => {
+    const previews = new Map<string, { date: string; text: string }>()
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      if (previews.has(message.sessionId)) continue
+      const text = getChatListPreview(message)
+      if (text) previews.set(message.sessionId, { date: message.createdAt, text })
+    }
+    return previews
+  }, [messages])
+  const keyword = query.trim().toLowerCase()
+  const activity = (session: ChatSession) =>
+    new Date(recent.get(session.id)?.date ?? session.updatedAt).getTime() || 0
+  const matching = sessions
+    .filter(({ id, title }) => title.toLowerCase().includes(keyword) || recent.get(id)?.text.toLowerCase().includes(keyword))
+    .sort((a, b) => Number(a.isArchived) - Number(b.isArchived) || activity(b) - activity(a))
+
   return (
-    <main className="blue-page" data-nimbus-scroll="tab">
-      <header className="blue-page-heading"><h1>聊天</h1></header>
-      {!ready ? <p role="status">正在加载会话…</p> : sessions.length ? (
-        <ul className="blue-link-list">
-          {sessions.map((session) => (
-            <li key={session.id}><Link to={`/chat/${session.id}`}>{session.title || '未命名会话'}</Link></li>
-          ))}
+    <main className="blue-page blue-simple blue-chat-list" data-nimbus-scroll="tab">
+      <header className="blue-page-heading blue-simple-heading">
+        <h1>Chat</h1>
+        <button className="blue-small-control" type="button" aria-label="新建会话" disabled={!ready || creating}
+          onClick={async () => {
+            setCreating(true)
+            setFailed(false)
+            try {
+              const session = await onCreate()
+              navigate(`/chat/${session.id}`)
+            } catch {
+              setFailed(true)
+            } finally {
+              setCreating(false)
+            }
+          }}>＋</button>
+      </header>
+      <input className="blue-chat-search" type="search" aria-label="搜索会话" placeholder="搜索会话"
+        value={query} onChange={(event) => setQuery(event.target.value)} />
+      {failed && <p role="alert">新建会话失败，请重试。</p>}
+      {!ready ? <p role="status">正在加载会话…</p> : matching.length ? (
+        <ul className="blue-conversations">
+          {matching.map((session) => {
+            const preview = recent.get(session.id)
+            const date = new Date(preview?.date ?? session.updatedAt)
+            const time = Number.isNaN(date.getTime()) ? '' : date.toDateString() === new Date().toDateString()
+              ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+              : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+            return (
+              <li key={session.id}><Link to={`/chat/${session.id}`}>
+                <span className="blue-conversation-avatar" aria-hidden="true">
+                  {avatar ? <img src={avatar} alt="" /> : <Icon path="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2" />}
+                </span>
+                <span className="blue-conversation-copy">
+                  <strong>{session.title || '未命名会话'}</strong>
+                  <small>{preview?.text ?? '暂无消息'}</small>
+                </span>
+                <time>{time}</time>
+              </Link></li>
+            )
+          })}
         </ul>
-      ) : <Link className="blue-primary-link" to="/chat">开始聊天</Link>}
+      ) : <p>{keyword ? '没有匹配的会话' : '还没有会话，点右上角开始聊天。'}</p>}
     </main>
   )
 }
