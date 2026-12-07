@@ -33,8 +33,9 @@ const scrollSelector = '[data-nimbus-scroll], .app-shell__content, .memory-vault
 
 export function AppNavigation({ enabled }: { enabled: boolean }) {
   const { pathname, search } = useLocation()
+  const studioConversation = pathname === '/studio' && new URLSearchParams(search).get('view') === 'chat'
   const secondaryFallback = ['/checkin', '/health-sync', '/memory-vault', '/usage', '/export', '/console', '/snacks'].includes(pathname)
-  const goBack = useAppBack(pathname.startsWith('/chat/') ? '/chats' : secondaryFallback ? '/life' : '/')
+  const goBack = useAppBack(pathname.startsWith('/chat/') ? '/chats' : studioConversation ? '/studio' : secondaryFallback ? '/life' : '/')
   const [keyboard, setKeyboard] = useState(false)
 
   useEffect(() => {
@@ -80,7 +81,7 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
   }, [])
 
   useLayoutEffect(() => {
-    if (pathname.startsWith('/chat/')) return
+    if (pathname.startsWith('/chat/') || studioConversation) return
     const key = pathname + search
     const identify = (element: Element) => {
       const nodes = Array.from(document.querySelectorAll(scrollSelector))
@@ -111,9 +112,9 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
       observer.disconnect()
       document.removeEventListener('scroll', capture, true)
     }
-  }, [pathname, search])
+  }, [pathname, search, studioConversation])
 
-  if (!enabled || !isTab(pathname) || keyboard) return null
+  if (!enabled || !isTab(pathname) || studioConversation || keyboard) return null
   return (
     <nav className="blue-tabbar" aria-label="主导航">
       {tabs.map(({ path, label, icon }) => (

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'
 import { getVpsUrl } from '../storage/vpsConfig'
+import studioG from '../assets/studio-g.webp'
+import studioXiaoji from '../assets/studio-xiaoji.webp'
 import studioWindow from '../assets/studio-window.webp'
 import StudioActions from './StudioActions'
 import { supabase } from '../supabase/client'
@@ -96,11 +98,17 @@ async function readStudioEvents(response: Response, receive: (event: StudioEvent
 
 const toolStatus = { running: '进行中', completed: '已完成', failed: '失败', interrupted: '结果未确认' }
 
+function StudioAvatar({ peer = false }: { peer?: boolean }) {
+  return <img className="studio-avatar" src={peer ? studioXiaoji : studioG} alt="" />
+}
+
 function ToolRecords({ tools }: { tools: StudioTool[] }) {
   if (!tools.length) return null
-  return <details className="studio-tools">
-    <summary>工具记录 · {tools.length} 步</summary>
-    <ol>{tools.map((tool) => <li key={tool.id}><span>{tool.label}</span><small>{toolStatus[tool.status]}</small></li>)}</ol>
+  return <details className="studio-timeline" open>
+    <summary>工具记录 <small>{tools.length} 步</small></summary>
+    <ol>{tools.map((tool) => <li key={tool.id} data-status={tool.status}>
+      <span>{tool.label}</span><small>{toolStatus[tool.status]}</small>
+    </li>)}</ol>
   </details>
 }
 
@@ -116,8 +124,15 @@ export default function StudioPage() {
   const inConversation = query.get('view') === 'chat'
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
+  const [showActions, setShowActions] = useState(false)
+  const transcript = useRef<HTMLDivElement>(null)
+  const followConversation = useRef(true)
   const participants: Participants = query.get('mode') === 'both' ? 'both' : 'codex'
   function openConversation(mode: Participants = participants, replace = false) {
+    if (!inConversation) {
+      followConversation.current = true
+      setShowActions(false)
+    }
     setQuery({ view: 'chat', mode }, { replace })
   }
   const [patrol, setPatrol] = useState<Patrol | null>(null)
@@ -205,9 +220,16 @@ export default function StudioPage() {
 
   useEffect(() => () => request.current?.abort(), [])
 
+  useLayoutEffect(() => {
+    const log = transcript.current
+    if (inConversation && log && followConversation.current) log.scrollTop = log.scrollHeight
+  }, [inConversation, state?.messages, outgoing, partial, tools, sending])
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft.trim() || !state || sending || state.running || state.blocked) return
+    if (!draft.trim() || !state || sending || state.running || state.blocked ||
+        (participants === 'both' && !state.xiaojiAvailable)) return
+    followConversation.current = true
     const text = draft.trim()
     const controller = new AbortController()
     request.current = controller
@@ -217,7 +239,7 @@ export default function StudioPage() {
     setPartial('')
     setTools([])
     try {
-      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', state.xiaojiAvailable ? participants : 'codex'), (update) => {
+      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', participants), (update) => {
         if (update.type === 'start') {
           accepted = true
           setDraft('')
@@ -264,10 +286,10 @@ export default function StudioPage() {
       </header>
       <div className="studio-modes" aria-label="选择会话模式">
         <button type="button" onClick={() => openConversation('codex')}>
-          <span className="studio-badge" aria-hidden="true">G</span><strong>小 G</strong><span aria-hidden="true">›</span>
+          <StudioAvatar /><strong>小 G</strong><span aria-hidden="true">›</span>
         </button>
         <button type="button" disabled={!state?.xiaojiAvailable} onClick={() => openConversation('both')}>
-          <span className="studio-badge studio-badge--peer" aria-hidden="true">合</span><strong>三方协作</strong><span aria-hidden="true">›</span>
+          <StudioAvatar peer /><strong>三方协作</strong><span aria-hidden="true">›</span>
         </button>
       </div>
       {recent && <section className="studio-recent" aria-labelledby="studio-recent-title">
@@ -308,39 +330,64 @@ export default function StudioPage() {
     </main>
   )
 
+  const collaboration = participants === 'both'
+  const busy = sending || Boolean(state?.running)
+  const canAct = Boolean(state?.repairAvailable || state?.githubAvailable)
+
   return (
-    <main className="blue-page blue-simple studio-chat studio-thread" data-nimbus-scroll="studio">
+    <main className="studio-chat studio-thread">
       <header className="studio-thread-header">
         <Link to="/studio" aria-label="返回 Studio">←</Link>
-        <div><h1>{participants === 'both' ? '三方协作' : '小 G'}</h1><small>Nimbus-Chat</small></div>
-        <span className="studio-badge" aria-hidden="true">G</span>
-        {participants === 'both' && <span className="studio-badge studio-badge--peer" aria-hidden="true">机</span>}
+        <div className="studio-thread-title">
+          <h1>{collaboration ? '三方协作' : '小 G'}</h1>
+          <small>Nimbus-Chat · {busy ? '处理中' : '只读工作区'}</small>
+        </div>
+        <div className="studio-thread-avatars" aria-label={collaboration ? '小 G 和小机' : '小 G'}>
+          <StudioAvatar />
+          {collaboration && <StudioAvatar peer />}
+        </div>
+        {canAct && <button type="button" className="studio-thread-more" aria-label="修复与改动"
+          aria-expanded={showActions} onClick={() => setShowActions((value) => !value)}>···</button>}
       </header>
-      <StudioActions
-        request={(signal, resource, payload) => studioRequest(signal, undefined, resource, 'codex', payload)}
-        instance={state?.instance}
-        repairAvailable={state?.repairAvailable}
-        githubAvailable={state?.githubAvailable}
-        busy={sending || Boolean(state?.running)}
-        suggestedDiff={suggestedDiff}
-      />
-      <section className="blue-surface studio-conversation" aria-label="工作台会话">
-        <p className="studio-thread-mode">{sending || state?.running ? '处理中…' : '只读工作区'}</p>
-        {!hasVps ? <p>先在设置填写 VPS 地址，再连接阿 G。<Link to="/settings/preferences?section=vps">打开 VPS 设置</Link></p>
-          : !state && !error ? <p role="status">正在连接…</p> : null}
+
+      <div className="studio-transcript" ref={transcript} onScroll={(event) => {
+        const log = event.currentTarget
+        followConversation.current = log.scrollHeight - log.scrollTop - log.clientHeight < 56
+      }}>
+        <div hidden={!showActions}><StudioActions
+          initiallyOpen
+          request={(signal, resource, payload) => studioRequest(signal, undefined, resource, 'codex', payload)}
+          instance={state?.instance}
+          repairAvailable={state?.repairAvailable}
+          githubAvailable={state?.githubAvailable}
+          busy={busy}
+          suggestedDiff={suggestedDiff}
+        /></div>
+        {!hasVps ? <p className="studio-empty"><Link to="/settings/preferences?section=vps">设置 VPS 地址</Link></p>
+          : !state && !error ? <p className="studio-empty" role="status">正在连接…</p> : null}
+        {state && state.messages.length === 0 && !outgoing && !busy &&
+          <div className="studio-empty">
+            <StudioAvatar peer={collaboration} />
+            <p>{collaboration ? '你想和小 G、小机一起排查什么？' : '想让小 G 帮你检查什么？'}</p>
+          </div>}
+
         {state?.messages.map(({ id, role, speaker, text, tools }) => <article className={`studio-turn studio-turn--${role}`} key={id}>
           {role === 'assistant' && <div className="studio-speaker">
-            <span className={`studio-badge${speaker === 'xiaoji' ? ' studio-badge--peer' : ''}`} aria-hidden="true">
-              {speaker === 'xiaoji' ? '机' : 'G'}
-            </span>
+            <StudioAvatar peer={speaker === 'xiaoji'} />
             <strong>{speaker === 'xiaoji' ? '小机' : '小 G'}</strong>
           </div>}
-          {tools && <ToolRecords tools={tools} />}
           {text && <p className={`studio-message studio-message--${role}`}>{text}</p>}
+          {tools && <ToolRecords tools={tools} />}
         </article>)}
         {outgoing && <p className="studio-message studio-message--user">{outgoing}</p>}
-        <ToolRecords tools={tools} />
-        {partial && <p className="studio-message studio-message--assistant">{partial}</p>}
+        {(partial || tools.length > 0) && <article className="studio-turn studio-turn--assistant">
+          <div className="studio-speaker"><StudioAvatar /><strong>小 G</strong></div>
+          {partial && <p className="studio-message studio-message--assistant">{partial}</p>}
+          <ToolRecords tools={tools} />
+        </article>}
+        {suggestedDiff && state?.githubAvailable && !showActions && <button type="button" className="studio-review"
+          onClick={() => { setShowActions(true); if (transcript.current) transcript.current.scrollTop = 0 }}>查看改动</button>}
+        {collaboration && state && !state.xiaojiAvailable && <p role="status">小机暂时不可用。</p>}
         {(error || state?.error) && <p role="status">{error || state?.error}</p>}
         {hasVps && error && !sending && <button className="ghost" type="button" onClick={() => {
           const controller = new AbortController()
@@ -348,17 +395,15 @@ export default function StudioPage() {
           request.current = controller
           void refresh(controller.signal)
         }}>刷新会话</button>}
-        {state && !state.blocked && <form className="studio-composer" onSubmit={(event) => void send(event)}>
-          {state.xiaojiAvailable && <select aria-label="回复对象" disabled={sending}
-            value={participants} onChange={(event) => openConversation(event.target.value as Participants, true)}>
-            <option value="codex">小 G</option>
-            <option value="both">三方协作</option>
-          </select>}
-          <textarea aria-label="工作台消息" placeholder="发消息…" rows={2} maxLength={8000}
-            value={draft} onChange={(event) => setDraft(event.target.value)} />
-          <button className="btn-primary" type="submit" disabled={sending || state.running || !draft.trim()}>发送</button>
-        </form>}
-      </section>
+      </div>
+
+      {state && !state.blocked && <form className="studio-composer" onSubmit={(event) => void send(event)}>
+        <textarea aria-label="工作台消息" placeholder={collaboration ? '发给小 G 和小机…' : '发给小 G…'}
+          rows={1} maxLength={8000} value={draft} onChange={(event) => setDraft(event.target.value)} />
+        <button className="studio-send" type="submit" aria-label="发送" disabled={busy || !draft.trim() || (collaboration && !state.xiaojiAvailable)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3 9 14M22 3l-6 18-7-7-7-3 20-8Z" /></svg>
+        </button>
+      </form>}
     </main>
   )
 }

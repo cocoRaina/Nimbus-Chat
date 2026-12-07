@@ -8,13 +8,14 @@ type Request = (
 
 type Preview = { id: string; base: string; diff: string; paths: string[] }
 
-export default function StudioActions({ request, instance, repairAvailable, githubAvailable, busy, suggestedDiff }: {
+export default function StudioActions({ request, instance, repairAvailable, githubAvailable, busy, suggestedDiff, initiallyOpen = false }: {
   request: Request
   instance?: string
   repairAvailable?: boolean
   githubAvailable?: boolean
   busy: boolean
   suggestedDiff?: string
+  initiallyOpen?: boolean
 }) {
   const [patch, setPatch] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -81,7 +82,7 @@ export default function StudioActions({ request, instance, repairAvailable, gith
 
   if (!repairAvailable && !githubAvailable) return null
 
-  return <details className="blue-surface studio-tools studio-actions">
+  return <details className="blue-surface studio-tools studio-actions" open={initiallyOpen}>
     <summary>修复与改动</summary>
     {repairAvailable && <section aria-label="VPS 修复">
       <button className="ghost" type="button" disabled={busy || working || !instance} onClick={() => {
