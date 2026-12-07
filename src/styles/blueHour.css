@@ -195,12 +195,19 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
 }
 
 .blue-profile-identity {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0 22px;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 10px 0 22px;
+  text-align: center;
 }
-.blue-profile-avatar { flex: 0 0 76px; }
+.blue-profile-avatars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 104px));
+  gap: 14px;
+  width: min(100%, 222px);
+}
+.blue-profile-avatar { min-width: 0; }
 .blue-profile-avatar .profile-avatar-wrap { position: relative; }
 .blue-profile-avatar .profile-avatar-button {
   display: grid;

@@ -211,8 +211,13 @@ export function ProfilePage({ user }: { user: User | null }) {
         <h1>Profile</h1>
       </header>
       <section className="blue-profile-identity" aria-label="个人资料">
-        <div className="blue-profile-avatar">
-          <LocalAvatar storageKey="my-homepage-avatar" alt="我的头像" uploadLabel="上传头像" />
+        <div className="blue-profile-avatars">
+          <div className="blue-profile-avatar">
+            <LocalAvatar storageKey="my-homepage-avatar" alt="我的头像" uploadLabel="上传我的头像" />
+          </div>
+          <div className="blue-profile-avatar">
+            <LocalAvatar storageKey="syzygy-homepage-avatar" alt="沈暮的头像" uploadLabel="上传沈暮头像" />
+          </div>
         </div>
         <div>
           <h2>{displayName}</h2>
@@ -223,7 +228,6 @@ export function ProfilePage({ user }: { user: User | null }) {
       <div className="blue-settings-list">
         <ProfileGroup title="个性化" links={[
           { label: '首页与壁纸', to: '/home-layout' },
-          { label: '沈暮头像', to: `${preference}?section=appearance` },
           { label: '语音', to: `${preference}?section=voice` },
           { label: '天气', to: `${preference}?section=weather` },
         ]} />
