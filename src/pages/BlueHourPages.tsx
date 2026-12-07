@@ -68,10 +68,13 @@ export function LifePage() {
           <Link key={route} to={route}><Icon path={icon} /><span>{label}</span></Link>
         ))}
       </nav>
-      <section className="blue-surface blue-calendar" aria-label="月历">
+      <section className="blue-surface blue-calendar" aria-label="打卡日历">
         <header>
           <button className="blue-small-control" type="button" aria-label="上个月" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
-          <h2>{month.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })}</h2>
+          <div className="blue-calendar-heading">
+            <h2>打卡日历</h2>
+            <span>{month.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })}</span>
+          </div>
           <button className="blue-small-control" type="button" aria-label="下个月" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
         </header>
         <div className="blue-calendar-grid">
@@ -86,6 +89,7 @@ export function LifePage() {
               aria-current={key === todayKey ? 'date' : undefined} onClick={() => setSelected(date)}>{index + 1}</button>
           })}
         </div>
+        <p className="blue-calendar-legend"><span aria-hidden="true" />圆点表示已打卡 · 最近 60 条记录</p>
       </section>
       <section className="blue-day" aria-label="所选日期打卡记录">
         <header>
@@ -114,12 +118,12 @@ export function SettingsLanding() {
         <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button><h1>Settings</h1>
       </header>
       <div className="blue-settings-list">
-        <Link className="blue-surface blue-settings-row" to={preference}><span><strong>应用设置</strong><small>推送、语音、天气与其他设置</small></span><span aria-hidden="true">›</span></Link>
+        <Link className="blue-surface blue-settings-row" to={preference}><span><strong>语音、天气与其他设置</strong><small>包含推送与高级选项</small></span><span aria-hidden="true">›</span></Link>
         <div className="blue-surface blue-settings-group">
           <strong>外观与主题</strong>
           <div><Link to="/home-layout">首页与壁纸</Link><Link to={`${preference}?section=appearance`}>头像</Link></div>
         </div>
-        <Link className="blue-surface blue-settings-row" to={`${preference}?section=models`}><span><strong>模型与 API</strong><small>供应商与模型配置</small></span><span aria-hidden="true">›</span></Link>
+        <Link className="blue-surface blue-settings-row" to={`${preference}?section=models`}><span><strong>模型与 API</strong><small>默认聊天模型与供应商</small></span><span aria-hidden="true">›</span></Link>
         <div className="blue-surface blue-settings-group">
           <span className="blue-settings-status"><strong>VPS 与控制台</strong><small>{isVpsConfigured() ? '已配置' : '未配置'}</small></span>
           <div><Link to={`${preference}?section=vps`}>连接配置</Link><Link to="/console">打开控制台</Link></div>

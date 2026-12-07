@@ -1338,14 +1338,14 @@ const SettingsPage = ({
             {/* 模型库（两个提供商通用）：选默认模型 + 启用/搜索 */}
             <div className="section-title nested-prompt-title">
               <h2 className="ui-title">模型库</h2>
-              <p>选默认模型、启用/停用模型。</p>
+              <p>管理可用模型，并设置新会话默认使用哪个。</p>
             </div>
             {draftEnabledModels.length === 0 ? (
               <div className="empty-state">暂无启用模型，从下方启用。</div>
             ) : (
               <div className="model-select-card">
                 <div className="model-select-row">
-                  <label htmlFor="enabled-models">默认</label>
+                  <label htmlFor="enabled-models">默认聊天模型</label>
                   <select
                     id="enabled-models"
                     value={selectedModelId}
@@ -1365,10 +1365,9 @@ const SettingsPage = ({
                     停用
                   </button>
                 </div>
-                <div className="model-selected-meta">
-                  <strong>{catalogMap.get(selectedModelId) ?? selectedModelId}</strong>
-                  <span className="model-id">{selectedModelId}</span>
-                </div>
+                {catalogMap.get(selectedModelId) && catalogMap.get(selectedModelId) !== selectedModelId ? (
+                  <div className="model-selected-meta"><span className="model-id">{selectedModelId}</span></div>
+                ) : null}
               </div>
             )}
             <div className="model-select-row">
@@ -1938,7 +1937,7 @@ const SettingsPage = ({
             />
             {errors.compressionKeepRecent ? <span className="field-error">{errors.compressionKeepRecent}</span> : null}
 
-            <label>Summarizer 提供商</label>
+            <label>后台摘要提供商</label>
             <div className="system-prompt-actions" role="radiogroup" aria-label="压缩使用的 API">
               <button
                 type="button"
@@ -1966,7 +1965,7 @@ const SettingsPage = ({
               </button>
             </div>
 
-            <label htmlFor="summarizerModel">Summarizer Model</label>
+            <label htmlFor="summarizerModel">后台摘要模型</label>
             <select
               id="summarizerModel"
               value={draftSummarizerModel ?? ''}
@@ -1984,7 +1983,7 @@ const SettingsPage = ({
               ))}
             </select>
             <span className="settings-hint">
-              从你「启用的模型」里选。想用其他模型，先在模型库启用它。
+              仅在压缩聊天历史时使用。可从模型库中启用更多选项。
             </span>
             </div>
             <div className="system-prompt-actions">
@@ -2067,7 +2066,7 @@ const SettingsPage = ({
                   <span className="settings-hint">和聊天分开走 —— 比如聊天走中转站，提取走 OpenRouter。</span>
                 </div>
                 <div className="field-group">
-                  <label htmlFor="extractModel">提取模型</label>
+                  <label htmlFor="extractModel">后台记忆提取模型</label>
                   <select
                     id="extractModel"
                     value={draftExtractModel}

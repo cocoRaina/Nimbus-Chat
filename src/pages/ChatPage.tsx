@@ -2003,7 +2003,7 @@ const ChatPage = ({
                     <span>✍️ 纯手写思考（不发原生参数）</span>
                   </label>
                   <label className="header-menu-select">
-                    <span>🤖 模型</span>
+                    <span>本会话模型</span>
                     <select
                       value={selectedModel}
                       onChange={(event) => {

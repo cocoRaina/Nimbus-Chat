@@ -178,3 +178,21 @@ html.no-fx .blue-page { animation: none; }
 .blue-settings-group > div { display: flex; gap: 8px; flex-wrap: wrap; }
 .blue-settings-group a { padding: 6px 10px; border-radius: 9px; color: inherit; background: #edf4fb; font-size: 13px; text-decoration: none; }
 html.no-fx .blue-simple { background: var(--blue-bg); }
+
+.blue-calendar-heading { text-align: center; }
+.blue-calendar-heading > span { font-size: 12px; color: #58708d; }
+.blue-calendar-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: #58708d;
+  font-size: 11px;
+}
+.blue-calendar-legend span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #527ba9;
+}
