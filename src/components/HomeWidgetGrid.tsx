@@ -8,7 +8,7 @@ import {
 
 export const homeCardLabels: Record<HomeCard, string> = {
   couple: '我们', checkin: '每日打卡', weather: '天气', mood: '碎碎念',
-  activity: '沈暮的独处动态', dates: '重要的日子',
+  activity: '沈暮的独处动态', dates: '纪念日', memory: '那天的回忆',
 }
 
 const shortcutRoutes: Record<string, [string, string]> = {

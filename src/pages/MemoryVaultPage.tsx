@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Diary, HandoffLetter, Memory, TimelineEvent } from '../types'
@@ -66,7 +67,8 @@ type MemoryVaultProps = {
 
 const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultProps) => {
   const goBack = useAppBack('/life')
-  const [tab, setTab] = useState<Tab>('memories')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() => params.get('view') === 'album' ? 'album' : 'memories')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const activeNav = NAV.find((n) => n.key === tab) ?? NAV[0]
 

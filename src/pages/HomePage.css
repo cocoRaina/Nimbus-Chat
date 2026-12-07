@@ -1047,3 +1047,32 @@ html.no-fx .home-page .home-widget .glass-card { background: var(--blue-bg); box
 .home-page .home-shenmu-line { color: var(--blue-ink); }
 .home-page .home-shenmu-detail { color: #596f8c; }
 .home-page { scrollbar-width: thin; scrollbar-color: #c6d8ee transparent; }
+.home-memory {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+  color: var(--blue-ink);
+  text-decoration: none;
+}
+.home-memory .home-card2-label { display: flex; justify-content: space-between; }
+.home-memory img, .home-memory-empty {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.home-memory-empty {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(155deg, #f5f8fc, #c6d8ee);
+  padding: 6px;
+  font-size: 12px;
+  text-align: center;
+}
+.home-memory small { font-size: 11px; }
+.home-widget[data-size="2x1"] .home-dates-row { gap: 4px; }
+.home-widget[data-size="2x1"] .home-dates-emo { display: none; }
+.home-widget[data-size="2x1"] .home-dates-name { font-size: 12px; }
+.home-widget[data-size="2x1"] .home-dates-cd { font-size: 11px; }
+.home-widget .together-week-label { order: -1; font-size: 11px; color: var(--blue-ink); }

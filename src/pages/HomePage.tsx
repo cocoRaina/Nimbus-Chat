@@ -7,10 +7,11 @@ import {
   useState,
 } from "react";
 import HomeWidgetGrid, { homeCardLabels } from "../components/HomeWidgetGrid";
+import { fetchAlbum, type AlbumEntry } from "../storage/album";
 import { useHomeWidgetData } from "../hooks/useHomeWidgetData";
 import { useAppBack } from "../navigation";
 import type { User } from "@supabase/supabase-js";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   createImageKey,
   loadHomeSettings,
@@ -159,6 +160,26 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
           <span className="home-card2-text home-card2-text--mood">{mood || "安静待着"}</span>
         </div>
       </button>
+  );
+}
+
+function MemoryCard() {
+  const [photo, setPhoto] = useState<AlbumEntry | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchAlbum(1).then(([entry]) => {
+      if (active) setPhoto(entry ?? null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  return (
+    <Link className="home-memory glass-card" to="/memory-vault?view=album">
+      <span className="home-card2-label">那天的回忆 <span aria-hidden="true">›</span></span>
+      {photo ? <>
+        <img src={photo.imageUrl} alt="" loading="lazy" />
+        <small>{new Date(photo.createdAt).toLocaleDateString("zh-CN")}{photo.note ? ` · ${photo.note}` : ""}</small>
+      </> : <span className="home-memory-empty">相册里的照片会出现在这里</span>}
+    </Link>
   );
 }
 
@@ -502,9 +523,10 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
     weather: <WeatherMoodCard variant="weather" />,
     mood: <WeatherMoodCard variant="mood" />,
     activity: <ShenmuTodayCard />,
+    memory: <MemoryCard />,
     dates: visibleImportantDates.length ? (
-      <section className="home-dates glass-card" aria-label="重要的日子">
-        <div className="home-dates-head">重要的日子</div>
+      <section className="home-dates glass-card" aria-label="纪念日">
+        <div className="home-dates-head">纪念日</div>
         {visibleImportantDates.map((d) => (
           <div key={d.id} className="home-dates-row">
             <div className="home-dates-left">
@@ -520,7 +542,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
           </div>
         ))}
       </section>
-    ) : <section className="home-dates glass-card">重要的日子 <small>在首页编辑中添加日期</small></section>,
+    ) : <section className="home-dates glass-card">纪念日 <small>在首页编辑中添加日期</small></section>,
   };
 
   return (

@@ -7,7 +7,7 @@ type WidgetAppearance = {
   opacity?: number
 }
 
-export type HomeCard = 'couple' | 'checkin' | 'weather' | 'mood' | 'activity' | 'dates'
+export type HomeCard = 'couple' | 'checkin' | 'weather' | 'mood' | 'activity' | 'dates' | 'memory'
 
 export type DecorativeWidget = WidgetAppearance & (
   | {
@@ -243,7 +243,7 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
           w.type === 'health_panel' ||
           w.type === 'screen_time' ||
           w.type === 'period' ||
-          (w.type === 'home_card' && ['couple', 'checkin', 'weather', 'mood', 'activity', 'dates'].includes(w.card))
+          (w.type === 'home_card' && ['couple', 'checkin', 'weather', 'mood', 'activity', 'dates', 'memory'].includes(w.card))
         ) {
           accumulator.push({ ...w, size: w.size && widgetSizes.includes(w.size) ? w.size : '1x1' })
         }
