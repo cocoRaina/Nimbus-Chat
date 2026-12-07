@@ -1,14 +1,21 @@
 :root {
+  /* Blue Hour palette and shared surfaces. */
   --blue-bg: #F5F8FC;
   --blue-light: #E0EAF6;
   --blue-mist: #C6D8EE;
   --blue-accent: #91B3DC;
+  --blue-strong: #52769E;
   --blue-ink: #405B7E;
-  --blue-card: rgba(250, 252, 255, 0.87);
-  --blue-border: rgba(255, 255, 255, 0.86);
-  --blue-shadow: 0 8px 24px rgba(64, 91, 126, 0.12);
-  --blue-radius: 18px;
-  --blue-gradient: linear-gradient(158deg, var(--blue-bg), var(--blue-light) 60%, var(--blue-mist));
+  --blue-muted: #58708D;
+  --blue-card: rgba(255, 255, 255, 0.66);
+  --blue-bar: rgba(245, 248, 252, 0.94);
+  --blue-border: rgba(255, 255, 255, 0.8);
+  --blue-divider: rgba(64, 91, 126, 0.14);
+  --blue-shadow: 0 4px 20px rgba(64, 91, 126, 0.08);
+  --blue-radius: 20px;
+  --blue-gradient:
+    radial-gradient(ellipse at 14% 8%, var(--blue-bg) 0%, transparent 42%),
+    linear-gradient(155deg, var(--blue-light), var(--blue-bg) 58%, var(--blue-mist));
 
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',
     Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial,
@@ -20,22 +27,20 @@
      back to system fonts, so never use this for Chinese body text). */
   --font-serif: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
 
-  /* ── Angel Blue palette (冰蓝天使) — the canonical 6 swatches. Pages
-     should reference these instead of hardcoding hex, so the whole app
-     re-themes from one place. ───────────────────────────────────────────── */
-  --ab-bg:       #F4F8FC; /* 冰蓝白  BG       */
-  --ab-bg-2:     #E8F1FA; /* 冰蓝白偏雾（渐变中间档） */
-  --ab-surface:  #DEEAF5; /* 蓝雾    SURFACE  */
-  --ab-muted:    #C5D6EC; /* 蓝灰    MUTED    */
-  --ab-accent:   #98B5D8; /* 雾蓝    ACCENT   */
-  --ab-strong:   #789EC8; /* 天使蓝  STRONG   */
-  --ab-strong-2: #6890BE; /* 天使蓝按压/active 深一档 */
-  --ab-ink:      #586878; /* 蓝墨    TEXT     */
-  --ab-deep-soft:#3D5570; /* 深蓝墨（次级标题/强调文字） */
-  --ab-deep:     #2A3D52; /* 墨黑蓝  标题/正文最深 */
-  --ab-danger:   #B91C1C; /* 语义红（删除/错误），全 App 唯一红 */
-  --ab-grad:     linear-gradient(135deg, #98B5D8, #789EC8); /* 主按钮/出向气泡渐变 */
-  --hairline:   rgba(88, 104, 120, 0.16); /* 发丝分割线 */
+  /* Existing page tokens use the same palette as the redesigned screens. */
+  --ab-bg: var(--blue-bg);
+  --ab-bg-2: var(--blue-light);
+  --ab-surface: var(--blue-mist);
+  --ab-muted: var(--blue-mist);
+  --ab-accent: var(--blue-accent);
+  --ab-strong: var(--blue-strong);
+  --ab-strong-2: var(--blue-ink);
+  --ab-ink: var(--blue-muted);
+  --ab-deep-soft: var(--blue-ink);
+  --ab-deep: var(--blue-ink);
+  --ab-danger: #B91C1C;
+  --ab-grad: linear-gradient(135deg, var(--blue-strong), var(--blue-ink));
+  --hairline: var(--blue-divider);
   --eyebrow:    var(--ab-strong);          /* small-caps 标签色 */
 
   /* Derived tokens — always reference the --ab-* swatches above so the
@@ -45,26 +50,26 @@
   --text-main: var(--ab-deep);
   --text-subtle: var(--ab-accent);
   --glass-bg: rgba(255, 255, 255, 0.22);
-  --glass-border: rgba(255, 255, 255, 0.35);
-  --shadow-soft: 0 12px 30px rgba(88, 104, 120, 0.1);
+  --glass-border: var(--blue-border);
+  --shadow-soft: var(--blue-shadow);
   /* 20px matches the hand-written cards on the Angel Blue pages
      (moments-card / checkin-card / glass sections) — was 28px, which
      made shared .glass-card surfaces rounder than everything else. */
-  --radius-card: 20px;
+  --radius-card: var(--blue-radius);
   --radius-tile: 20px;
   --radius-btn: 16px;
   --blur: 16px;
   /* Same 160deg ice-blue gradient the standalone pages use — the chat /
      settings shells used to run a different Tailwind-tinted gradient. */
-  --page-bg: linear-gradient(160deg, var(--ab-bg) 0%, var(--ab-bg-2) 50%, var(--ab-surface) 100%);
+  --page-bg: var(--blue-gradient);
 
   /* Chat-specific */
-  --bubble-in-bg: rgba(255, 255, 255, 0.92);
+  --bubble-in-bg: var(--blue-card);
   --bubble-in-border: rgba(255, 255, 255, 0.65);
   --bubble-in-text: var(--ab-deep);
-  --bubble-out-bg: var(--ab-grad);
-  --bubble-out-text: #ffffff;
-  --composer-bg: rgba(255, 255, 255, 0.72);
+  --bubble-out-bg: var(--blue-light);
+  --bubble-out-text: var(--blue-ink);
+  --composer-bg: var(--blue-bar);
   --menu-bg: rgba(255, 255, 255, 0.9);
   --menu-border: rgba(197, 214, 236, 0.9);
   --separator-bg: rgba(88, 104, 120, 0.06);

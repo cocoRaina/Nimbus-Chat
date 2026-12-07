@@ -1329,8 +1329,8 @@ const App = () => {
   }, [])
 
   useEffect(() => {
-    const blueHourRoutes = ['/', '/home-layout', '/chats', '/studio', '/life']
-    syncStatusBarToColor(blueHourRoutes.includes(location.pathname) ? '#F5F8FC' : '#F4F8FC')
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--blue-bg').trim()
+    if (background) syncStatusBarToColor(background)
   }, [location.pathname])
 
   // Warm the weather cache on mount and refresh hourly. Each user message

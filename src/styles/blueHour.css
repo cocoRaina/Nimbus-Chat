@@ -39,7 +39,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   border: 1px solid var(--blue-border);
-  background: rgba(245, 248, 252, 0.93);
+  background: var(--blue-bar);
   border-radius: 22px;
   box-shadow: var(--blue-shadow);
   backdrop-filter: blur(14px);
@@ -83,7 +83,6 @@ html.no-fx .blue-page { animation: none; }
 
 /* Life and Settings use a pale base and one level of card surfaces. */
 .blue-simple {
-  background: linear-gradient(155deg, #f5f8fc 0%, #eef4fb 63%, #e0eaf6 100%);
   padding-inline: 16px;
 }
 .blue-simple .blue-simple-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
@@ -111,9 +110,9 @@ html.no-fx .blue-page { animation: none; }
 }
 .blue-life-grid a, .blue-surface {
   color: inherit;
-  background: rgba(255, 255, 255, .58);
-  border: 1px solid rgba(255, 255, 255, .85);
-  border-radius: 16px;
+  background: var(--blue-card);
+  border: 1px solid var(--blue-border);
+  border-radius: var(--blue-radius);
 }
 .blue-life-grid a {
   min-height: 60px;
@@ -146,14 +145,14 @@ html.no-fx .blue-page { animation: none; }
   color: inherit;
   cursor: pointer;
 }
-.blue-calendar-grid button[aria-pressed="true"] { background: #e0eaf6; font-weight: 700; }
+.blue-calendar-grid button[aria-pressed="true"] { background: var(--blue-light); font-weight: 700; }
 .blue-calendar-grid button.has-checkin::after {
   position: absolute;
   content: "";
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #527ba9;
+  background: var(--blue-strong);
   bottom: 2px;
   left: calc(50% - 2px);
 }
@@ -169,29 +168,30 @@ html.no-fx .blue-page { animation: none; }
   gap: 10px;
   min-height: 58px;
   padding: 10px 14px;
+  color: inherit;
   text-decoration: none;
 }
 .blue-settings-row strong { font-size: 15px; }
 .blue-settings-row small { display: block; margin-top: 2px; }
-.blue-settings-row small { font-size: 12px; color: #58708d; }
+.blue-settings-row small { font-size: 12px; color: var(--blue-muted); }
 html.no-fx .blue-simple { background: var(--blue-bg); }
 
 .blue-calendar-heading { text-align: center; }
-.blue-calendar-heading > span { font-size: 12px; color: #58708d; }
+.blue-calendar-heading > span { font-size: 12px; color: var(--blue-muted); }
 .blue-calendar-legend {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   margin: 8px 0 0;
-  color: #58708d;
+  color: var(--blue-muted);
   font-size: 11px;
 }
 .blue-calendar-legend span {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #527ba9;
+  background: var(--blue-strong);
 }
 
 .blue-profile-identity {
@@ -208,7 +208,7 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
   border-radius: 50%;
   overflow: hidden;
   color: inherit;
-  background: #e0eaf6;
+  background: var(--blue-light);
   border: 1px solid white;
 }
 .blue-profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -217,10 +217,15 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
 .blue-profile-identity h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .blue-profile-identity p { margin: 2px 0 4px; font-size: 13px; overflow-wrap: anywhere; }
 .blue-profile-identity div > a { color: inherit; font-size: 13px; text-underline-offset: 3px; }
-.blue-profile-group h2 { margin: 0 0 6px 4px; font-size: 13px; font-weight: 600; color: #58708d; }
+.blue-profile-group h2 { margin: 0 0 6px 4px; font-size: 13px; font-weight: 600; color: var(--blue-muted); }
 .blue-profile-group > div { padding-inline: 12px; }
 .blue-profile-group .blue-settings-row { min-height: 46px; padding: 6px 2px; }
-.blue-profile-group .blue-settings-row + .blue-settings-row { border-top: 1px solid rgba(64, 91, 126, .11); }
+.blue-profile-group .blue-settings-row + .blue-settings-row { border-top: 1px solid var(--blue-divider); }
 .blue-profile-group .blue-settings-row strong { font-weight: 500; }
 .blue-profile-row-end { display: flex; align-items: center; gap: 8px; }
 .blue-profile-row-end > span { font-size: 20px; line-height: 1; }
+
+html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio) {
+  background: var(--blue-bg);
+  box-shadow: none;
+}

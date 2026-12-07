@@ -44,9 +44,9 @@
 }
 .settings-page .settings-group {
   margin: 0 16px;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 20px;
+  background: var(--blue-card);
+  border: 1px solid var(--blue-border);
+  border-radius: var(--blue-radius);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-soft);
   overflow: visible;
@@ -59,7 +59,7 @@
   padding: calc(env(safe-area-inset-top) + 0.6rem) 1.1rem 0.6rem;
   /* 不透明纯色，理由见 index.css .page-header-bar（渐变透毛玻璃 → 顶栏发花）。 */
   background: var(--ab-bg);
-  border-bottom: 1px solid rgba(88, 104, 120, 0.1);
+  border-bottom: 1px solid var(--blue-divider);
 }
 
 .settings-header h1 {
