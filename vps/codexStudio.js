@@ -5,6 +5,7 @@ const { dirname, isAbsolute, join } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { createPatrol } = require('./studioPatrol')
 const { createXiaoji } = require('./studioXiaoji')
+const { createGitHubDrafts } = require('./studioActions')
 
 const RPC_TIMEOUT = 25_000
 const TURN_TIMEOUT = 5 * 60_000
@@ -114,6 +115,14 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
   let loaded
   let state
   let queued = false
+  let restartUntil = 0
+
+  async function reserveRestart() {
+    const current = await status()
+    if (queued || current.running || restartUntil > Date.now()) return false
+    restartUntil = Date.now() + 30_000
+    return true
+  }
 
   async function load() {
     try {
@@ -272,7 +281,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
   }
 
   async function post(prompt, emit, report = null, participants = 'codex') {
-    if (queued) return 409
+    if (queued || restartUntil > Date.now()) return 409
     queued = true
     let submitted = false
     try {
@@ -333,10 +342,11 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     }
   }
 
-  return { status, post, readQuota }
+  return { status, post, readQuota, reserveRestart, releaseRestart: () => { restartUntil = 0 } }
 }
 
-function mountCodexStudio(app, authenticate, env = process.env) {
+function mountCodexStudio(app, authenticate, env = process.env, restart = null) {
+  const instance = randomUUID()
   const home = env.NIMBUS_CODEX_HOME
   const cwd = env.NIMBUS_CODEX_WORKSPACE
   const file = env.NIMBUS_CODEX_STATE
@@ -344,6 +354,7 @@ function mountCodexStudio(app, authenticate, env = process.env) {
   const command = env.NIMBUS_CODEX_LAUNCHER
   const enabled = owner && [home, cwd, file, command].every((value) => value && isAbsolute(value))
   const xiaoji = enabled ? createXiaoji(env) : null
+  const github = enabled ? createGitHubDrafts(env) : null
   const studio = enabled ? createStudio({ home, cwd, file, xiaoji, createServer: () => new AppServer({ home, cwd, command }) }) : null
 
   const patrol = enabled && env.NIMBUS_STUDIO_PATROL === 'true'
@@ -356,6 +367,31 @@ function mountCodexStudio(app, authenticate, env = process.env) {
     if (!studio) return res.status(503).json({ error: 'Studio 尚未在 VPS 上启用' })
     return next()
   }
+
+  app.post('/api/studio/repair/restart', authenticate, authorize, async (req, res) => {
+    if (!restart) return res.status(503).json({ error: 'Studio 修复操作未启用。' })
+    if (req.body?.confirm !== true) return res.status(400).json({ error: '请先确认重启。' })
+    try {
+      if (!await studio.reserveRestart()) return res.status(409).json({ error: '工作台繁忙，请稍后重启。' })
+      if (!restart(res)) studio.releaseRestart()
+    } catch {
+      studio.releaseRestart()
+      if (!res.headersSent) res.status(503).json({ error: '暂时无法安排重启。' })
+    }
+  })
+
+  app.post('/api/studio/github/preview', authenticate, authorize, async (req, res) => {
+    if (!github) return res.status(503).json({ error: 'Nimbus 仓库写入凭据尚未配置。' })
+    try { res.json(await github.preview(req.body?.patch)) }
+    catch (error) { res.status(422).json({ error: error.message }) }
+  })
+
+  app.post('/api/studio/github/draft', authenticate, authorize, async (req, res) => {
+    if (!github) return res.status(503).json({ error: 'Nimbus 仓库写入凭据尚未配置。' })
+    if (req.body?.confirm !== true) return res.status(400).json({ error: '请先审阅并确认改动。' })
+    try { res.json(await github.publish(req.body.id)) }
+    catch (error) { res.status(422).json({ error: error.message }) }
+  })
 
   app.get('/api/studio/quota', authenticate, authorize, async (_req, res) => {
     res.set('Cache-Control', 'no-store')
@@ -371,7 +407,7 @@ function mountCodexStudio(app, authenticate, env = process.env) {
 
   app.get('/api/studio/codex', authenticate, authorize, async (_req, res) => {
     res.set('Cache-Control', 'no-store')
-    try { res.json(await studio.status()) }
+    try { res.json({ ...(await studio.status()), instance, repairAvailable: Boolean(restart), githubAvailable: Boolean(github) }) }
     catch { res.status(503).json({ error: 'Studio 会话暂时无法读取' }) }
   })
 

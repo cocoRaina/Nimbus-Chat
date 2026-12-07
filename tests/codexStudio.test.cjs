@@ -165,3 +165,66 @@ test('reads only Codex quota windows before the first thread and caches concurre
     { key: 'secondary', usedPercent: 100, durationMins: 10080, resetsAt: null },
   ])
 })
+
+test('Studio restart requires explicit confirmation and rejects a second pending restart', async () => {
+  const routes = new Map()
+  const app = { get() {}, post: (path, ...handlers) => routes.set(path, handlers) }
+  const calls = []
+  mountCodexStudio(app, () => {}, {
+    NIMBUS_CODEX_USER_ID: 'owner', NIMBUS_CODEX_HOME: '/runtime',
+    NIMBUS_CODEX_WORKSPACE: '/workspace', NIMBUS_CODEX_STATE: join(process.env.TMP || tmpdir(), 'nimbus-restart-test-no-written-state.json'),
+    NIMBUS_CODEX_LAUNCHER: '/bin/isolated-codex',
+  }, (res) => { calls.push('restart'); res.json({ ok: true }); return true })
+  const handler = routes.get('/api/studio/repair/restart').at(-1)
+  const reply = (code) => ({
+    status(actual) { assert.equal(actual, code); return this },
+    json() {},
+  })
+  await handler({ body: {} }, reply(400))
+  assert.equal(calls.length, 0)
+  await handler({ body: { confirm: true } }, reply(200))
+  assert.deepEqual(calls, ['restart'])
+  await handler({ body: { confirm: true } }, reply(409))
+  assert.deepEqual(calls, ['restart'])
+})
+
+test('GitHub draft flow rejects an unreviewed patch and unexpected repository', async () => {
+  const { createGitHubDrafts } = require('../vps/studioActions')
+  assert.equal(createGitHubDrafts({ GITHUB_TOKEN: 'test', GITHUB_REPO: 'someone/other' }), null)
+  const drafts = createGitHubDrafts({ GITHUB_TOKEN: 'test', GITHUB_REPO: 'cocoRaina/Nimbus-Chat' })
+  await assert.rejects(drafts.preview(''), /Git 补丁/)
+  await assert.rejects(drafts.publish('unreviewed'), /重新预览/)
+})
+
+test('validates Studio bearer tokens with the configured Supabase project', async () => {
+  const { createStudioAuth } = require('../vps/studioAuth')
+  let verificationCalls = 0
+  const authenticate = createStudioAuth({
+    SUPABASE_URL: 'https://test-nimbus.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'test-publishable',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  }, (url, key, options) => {
+    assert.equal(url, 'https://test-nimbus.supabase.co')
+    assert.equal(key, 'test-publishable')
+    assert.equal(options.auth.persistSession, false)
+    return { auth: { async getUser(token) {
+      verificationCalls += 1
+      if (token === 'expired.test.signature') return { error: { status: 401 } }
+      if (token === 'busy.test.signature') return { error: { status: 503 } }
+      const guest = token === 'guest.test.signature'
+      return { data: { user: { id: 'verified-user', role: 'authenticated', is_anonymous: guest } } }
+    } } }
+  })
+  const res = (expected) => ({ status(actual) { assert.equal(actual, expected); return this }, json() {} })
+  const denied = () => assert.fail('unverified request reached Studio')
+  await authenticate({ headers: { 'x-api-key': 'not-a-user-session' } }, res(401), denied)
+  await authenticate({ headers: { authorization: 'Bearer expired.test.signature' } }, res(401), denied)
+  await authenticate({ headers: { authorization: 'Bearer busy.test.signature' } }, res(503), denied)
+  await authenticate({ headers: { authorization: 'Bearer guest.test.signature' } }, res(403), denied)
+  const req = { headers: { authorization: 'Bearer valid.test.signature' } }
+  let nextCalled = false
+  await authenticate(req, res(200), () => { nextCalled = true })
+  assert.equal(nextCalled, true)
+  assert.deepEqual(req.user, { role: 'authenticated', sub: 'verified-user' })
+  assert.equal(verificationCalls, 4)
+})

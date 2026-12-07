@@ -375,3 +375,17 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
   color: inherit;
   font: inherit;
 }
+
+.studio-actions section { margin-top: 10px; }
+.studio-actions label { display: grid; gap: 4px; margin-block: 8px; }
+.studio-actions textarea,
+.studio-actions pre {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--blue-border);
+  border-radius: 8px;
+  background: var(--blue-bg);
+  color: inherit;
+}
+.studio-actions pre { overflow: auto; max-height: 260px; }

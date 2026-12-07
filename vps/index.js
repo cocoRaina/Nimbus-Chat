@@ -126,7 +126,8 @@ const authenticate = (req, res, next) => {
   return res.status(401).json({ error: 'Missing authentication' })
 }
 
-require('./codexStudio').mountCodexStudio(app, authenticate)
+const { createStudioAuth } = require('./studioAuth')
+require('./codexStudio').mountCodexStudio(app, createStudioAuth(), process.env, requestStudioRestart)
 
 // ── Danger level classification ──────────────────────────────────────
 const DANGER_LEVELS = {
@@ -1196,10 +1197,26 @@ app.post('/api/service/restart', authenticate, (req, res) => {
   const rawName = (req.body?.name || PM2_APP_NAME).toString()
   const appName = rawName.replace(/[^\w.@-]/g, '')
   if (!appName) return res.status(400).json({ ok: false, error: 'Invalid app name' })
+  return sendServiceRestart(res, appName)
+})
 
+function requestStudioRestart(res) {
+  return sendServiceRestart(res, PM2_APP_NAME, true)
+}
+
+function sendServiceRestart(res, appName, requireIdle = false) {
   // In-process async tasks die with us; detached ones survive. Warn the caller.
   let runningInProc = 0
   for (const [, t] of asyncTasks) if (t.status === 'running') runningInProc++
+
+  if (requireIdle && runningInProc) {
+    res.status(409).json({ error: '有后台任务正在运行，请结束后再重启。' })
+    return false
+  }
+  if (!/^[A-Za-z0-9_][\w.@-]*$/.test(appName)) {
+    res.status(400).json({ error: '无效的服务名称。' })
+    return false
+  }
 
   logOp({ action: 'service_restart', level: 'red', status: 'triggered', detail: `pm2 restart ${appName}${runningInProc ? ` (中断 ${runningInProc} 个进程内任务)` : ''}` })
 
@@ -1216,17 +1233,19 @@ app.post('/api/service/restart', authenticate, (req, res) => {
   // keeps running (and pm2's daemon completes the restart) after we're killed.
   setTimeout(() => {
     try {
-      const child = spawn('bash', ['-lc', `pm2 restart ${appName} --update-env`], {
+      const child = spawn('pm2', ['restart', appName, '--update-env'], {
         detached: true,
         stdio: 'ignore',
         cwd: REPO_DIR,
       })
+      child.once('error', (err) => logOp({ action: 'service_restart', level: 'red', status: 'failed', error: err.message }))
       child.unref()
     } catch (err) {
       logOp({ action: 'service_restart', level: 'red', status: 'failed', error: err.message })
     }
   }, 300)
-})
+  return true
+}
 
 // ══ Code Sandbox ══════════════════════════════════════════════════════
 app.post('/api/sandbox/run', authenticate, (req, res) => {

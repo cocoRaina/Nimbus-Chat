@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'
 import { getVpsUrl } from '../storage/vpsConfig'
+import StudioActions from './StudioActions'
 import { supabase } from '../supabase/client'
 
 type StudioTool = {
@@ -10,7 +11,7 @@ type StudioTool = {
   status: 'running' | 'completed' | 'failed' | 'interrupted'
 }
 type StudioMessage = { id: string; role: 'user' | 'assistant'; speaker?: 'xiaoji'; text: string; tools?: StudioTool[] }
-type StudioState = { messages: StudioMessage[]; running: boolean; blocked: boolean; error: string | null; xiaojiAvailable?: boolean }
+type StudioState = { messages: StudioMessage[]; running: boolean; blocked: boolean; error: string | null; xiaojiAvailable?: boolean; instance?: string; repairAvailable?: boolean; githubAvailable?: boolean }
 type StudioEvent = { type: 'start' } | { type: 'delta'; text: string } | { type: 'tool'; tool: StudioTool } | ({ type: 'done' } & StudioState)
 
 type Patrol = {
@@ -33,7 +34,7 @@ type Quota = {
 
 type Participants = 'codex' | 'both'
 
-async function studioRequest(signal: AbortSignal, text?: string, resource = 'codex', participants: Participants = 'codex') {
+async function studioRequest(signal: AbortSignal, text?: string, resource = 'codex', participants: Participants = 'codex', payload?: object) {
   const base = getVpsUrl()
   if (!base) throw new Error('请先填写 VPS 地址。')
   const url = new URL(base)
@@ -41,14 +42,15 @@ async function studioRequest(signal: AbortSignal, text?: string, resource = 'cod
   const { data } = await supabase?.auth.getSession() ?? {}
   if (!data?.session?.access_token) throw new Error('请重新登录后使用 Studio。')
   const endpoint = base + '/api/studio/' + resource
+  const body = payload ?? (text === undefined ? undefined : { text, participants })
   const init = {
-    method: text === undefined ? 'GET' : 'POST',
+    method: body === undefined ? 'GET' : 'POST',
     signal,
     headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
-    body: text === undefined ? undefined : JSON.stringify({ text, participants }),
+    body: body === undefined ? undefined : JSON.stringify(body),
   }
   const res = isNativeStreamAvailable()
-    ? await nativeStreamFetchOrThrow(endpoint, { ...init, rejectRedirects: true })
+    ? await nativeStreamFetchOrThrow(endpoint, { ...init, rejectRedirects: true }, resource.startsWith('github/') ? 150_000 : undefined)
     : await fetch(endpoint, { ...init, redirect: 'error' })
   if (res.status >= 300 && res.status < 400) {
     await res.body?.cancel()
@@ -56,6 +58,7 @@ async function studioRequest(signal: AbortSignal, text?: string, resource = 'cod
   }
   if (!res.ok) {
     const error = await res.json().catch(() => ({}))
+    if (res.status === 401) throw new Error('请重新登录 Nimbus 后再打开 Studio。')
     throw new Error(typeof error.error === 'string' ? error.error : '暂时无法连接 Studio 网关。')
   }
   return res
@@ -220,7 +223,7 @@ export default function StudioPage() {
             ? records.map((tool) => tool.id === update.tool.id ? update.tool : tool)
             : [...records, update.tool])
         } else if (update.type === 'done') {
-          setState(update)
+          setState((previous) => ({ ...previous, ...update }))
         }
       })
     } catch (cause) {
@@ -239,10 +242,13 @@ export default function StudioPage() {
     }
   }
 
+  const suggestedDiff = state?.messages.slice().reverse().find(({ role, speaker, text }) =>
+    role === 'assistant' && !speaker && /```diff\r?\n/.test(text))?.text.match(/```diff\r?\n([\s\S]*?)\r?\n```/)?.[1]
+
   return (
     <main className="blue-page blue-simple studio-chat" data-nimbus-scroll="studio">
       <header className="blue-page-heading blue-simple-heading studio-heading">
-        <h1>编码工作台</h1>
+        <h1>Studio</h1>
         <Link to="/console">打开 Console</Link>
       </header>
       {hasVps && <section className="blue-surface studio-tools" aria-label="Codex 额度">
@@ -267,6 +273,14 @@ export default function StudioPage() {
           {!patrol.services && <li>服务状态暂不可用</li>}
         </ul>
       </details>}
+      <StudioActions
+        request={(signal, resource, payload) => studioRequest(signal, undefined, resource, 'codex', payload)}
+        instance={state?.instance}
+        repairAvailable={state?.repairAvailable}
+        githubAvailable={state?.githubAvailable}
+        busy={sending || Boolean(state?.running)}
+        suggestedDiff={suggestedDiff}
+      />
       <section className="blue-surface studio-conversation" aria-label="工作台会话">
         <header><h2>协作会话</h2><small>{sending || state?.running ? '处理中…' : 'Codex · 只读工作区'}</small></header>
         {!hasVps ? <p>先在设置填写 VPS 地址，再连接阿 G。<Link to="/settings/preferences?section=vps">打开 VPS 设置</Link></p>

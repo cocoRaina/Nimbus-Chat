@@ -2589,6 +2589,8 @@ const ChatPage = ({
                     const src = liftedBubbleRef.current?.element
                     if (node && src && node.childElementCount === 0) {
                       const clone = src.cloneNode(true) as HTMLElement
+                      // The portal lifts the bubble only. Avatars use row-scoped sizing.
+                      clone.querySelector('.message-avatar')?.remove()
                       clone.style.margin = '0'
                       clone.style.width = '100%'
                       clone.style.maxWidth = 'none'
