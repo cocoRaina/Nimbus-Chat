@@ -200,19 +200,63 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
   gap: 14px;
   padding: 12px 0 22px;
 }
-.blue-profile-avatar {
+.blue-profile-avatar { flex: 0 0 76px; }
+.blue-profile-avatar .profile-avatar-wrap { position: relative; }
+.blue-profile-avatar .profile-avatar-button {
   display: grid;
   place-items: center;
-  flex: 0 0 68px;
-  height: 68px;
-  border-radius: 50%;
-  overflow: hidden;
-  color: inherit;
-  background: var(--blue-light);
-  border: 1px solid white;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: var(--blue-ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
 }
-.blue-profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.blue-profile-avatar svg { width: 30px; height: 30px; }
+.blue-profile-avatar :is(.profile-avatar-image, .profile-avatar-placeholder) {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--blue-border);
+  border-radius: 50%;
+  background: var(--blue-light);
+  object-fit: cover;
+}
+.blue-profile-avatar .profile-avatar-placeholder::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 13px auto 2px;
+  border: 1.5px solid var(--blue-strong);
+  border-radius: 50%;
+}
+.blue-profile-avatar .profile-avatar-placeholder::after {
+  content: '';
+  display: block;
+  width: 27px;
+  height: 14px;
+  margin: auto;
+  border: 1.5px solid var(--blue-strong);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+}
+.blue-profile-avatar .profile-avatar-input { display: none; }
+.blue-profile-avatar .profile-avatar-upload-label { font-size: 12px; }
+.blue-profile-avatar .profile-avatar-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid var(--blue-border);
+  border-radius: 50%;
+  background: var(--blue-light);
+  color: var(--blue-ink);
+  cursor: pointer;
+}
 .blue-profile-identity > div { min-width: 0; }
 .blue-profile-identity h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .blue-profile-identity p { margin: 2px 0 4px; font-size: 13px; overflow-wrap: anywhere; }

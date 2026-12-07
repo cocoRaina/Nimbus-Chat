@@ -95,7 +95,7 @@ const SettingsPage = ({
 }: SettingsPageProps) => {
   const [params] = useSearchParams()
   const titles = {
-    appearance: '头像',
+    appearance: '沈暮头像',
     models: '模型与 API',
     voice: '语音',
     weather: '天气',
@@ -1059,12 +1059,7 @@ const SettingsPage = ({
           <div className="settings-form">
             <div className="settings-avatar-section">
               <div className="settings-avatar-item">
-                <span className="settings-avatar-label">我的头像</span>
-                <LocalAvatar storageKey="my-homepage-avatar" alt="kitten" />
-              </div>
-              <div className="settings-avatar-item">
-                <span className="settings-avatar-label">Claude 头像</span>
-                <LocalAvatar storageKey="syzygy-homepage-avatar" alt="Claude" />
+                <LocalAvatar storageKey="syzygy-homepage-avatar" alt="沈暮的头像" />
               </div>
             </div>
           </div>

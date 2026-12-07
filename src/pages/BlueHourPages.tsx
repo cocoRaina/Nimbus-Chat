@@ -6,6 +6,7 @@ import { fetchRecentCheckins } from '../storage/supabaseSync'
 import { isVpsConfigured } from '../storage/vpsConfig'
 import { useAppBack } from '../navigation'
 import { getChatListPreview } from './ChatPage'
+import LocalAvatar from '../components/LocalAvatar'
 
 export function ChatLanding({ sessions, messages, ready, onCreate }: {
   sessions: ChatSession[]
@@ -200,7 +201,6 @@ function ProfileGroup({ title, links }: { title: string; links: ProfileLink[] })
 
 export function ProfilePage({ user }: { user: User | null }) {
   const goBack = useAppBack('/life')
-  const avatar = localStorage.getItem('my-homepage-avatar')
   const name = user?.user_metadata?.display_name
   const displayName = typeof name === 'string' && name.trim() ? name.trim() : '我的资料'
 
@@ -211,9 +211,9 @@ export function ProfilePage({ user }: { user: User | null }) {
         <h1>Profile</h1>
       </header>
       <section className="blue-profile-identity" aria-label="个人资料">
-        <Link to={`${preference}?section=appearance`} className="blue-profile-avatar" aria-label="编辑头像">
-          {avatar ? <img src={avatar} alt="" /> : <Icon path="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2" />}
-        </Link>
+        <div className="blue-profile-avatar">
+          <LocalAvatar storageKey="my-homepage-avatar" alt="我的头像" uploadLabel="上传头像" />
+        </div>
         <div>
           <h2>{displayName}</h2>
           {user?.email && <p>{user.email}</p>}
@@ -223,7 +223,7 @@ export function ProfilePage({ user }: { user: User | null }) {
       <div className="blue-settings-list">
         <ProfileGroup title="个性化" links={[
           { label: '首页与壁纸', to: '/home-layout' },
-          { label: '头像', to: `${preference}?section=appearance` },
+          { label: '沈暮头像', to: `${preference}?section=appearance` },
           { label: '语音', to: `${preference}?section=voice` },
           { label: '天气', to: `${preference}?section=weather` },
         ]} />

@@ -11,7 +11,7 @@ import { fetchAlbum, type AlbumEntry } from "../storage/album";
 import { useHomeWidgetData } from "../hooks/useHomeWidgetData";
 import { useAppBack } from "../navigation";
 import type { User } from "@supabase/supabase-js";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   createImageKey,
   loadHomeSettings,
@@ -306,8 +306,17 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   const isSettingsPage = mode === "settings";
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
-  const goBack = useAppBack();
-  const [editMode, setEditMode] = useState(isSettingsPage);
+  const goBack = useAppBack("/settings");
+  const [params, setParams] = useSearchParams();
+  const [editMode, setEditMode] = useState(() => !isSettingsPage && params.get("edit") === "1");
+  const closeEditor = useCallback(() => {
+    setEditMode(false);
+    if (params.has("edit")) {
+      const next = new URLSearchParams(params);
+      next.delete("edit");
+      setParams(next, { replace: true });
+    }
+  }, [params, setParams]);
   const [layout, setLayout] = useState(initialLayout);
   const [pageIndex, setPageIndex] = useState(() => Math.min(
     Math.max(0, Math.floor(Number(sessionStorage.getItem("nimbus.home.page"))) || 0),
@@ -316,7 +325,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   const page = layout.pages[pageIndex];
   const [newCard, setNewCard] = useState<HomeCard>("couple");
   const needsHealth = page.widgets.some(({ type }) => ["health_panel", "screen_time", "period"].includes(type));
-  const health = useHomeWidgetData(needsHealth ? user?.id : undefined);
+  const health = useHomeWidgetData(!isSettingsPage && needsHealth ? user?.id : undefined);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -324,14 +333,14 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   }, [pageIndex]);
   useEffect(() => {
     if (!editMode || isSettingsPage) return;
-    const closeEditor = (event: Event) => {
+    const closeOnBack = (event: Event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
-      setEditMode(false);
+      closeEditor();
     };
-    window.addEventListener("nimbus:backbutton", closeEditor);
-    return () => window.removeEventListener("nimbus:backbutton", closeEditor);
-  }, [editMode, isSettingsPage]);
+    window.addEventListener("nimbus:backbutton", closeOnBack);
+    return () => window.removeEventListener("nimbus:backbutton", closeOnBack);
+  }, [editMode, isSettingsPage, closeEditor]);
   function updatePage(index: number, update: (current: typeof page) => typeof page) {
     setLayout((current) => ({
       ...current,
@@ -356,6 +365,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   const [checkinBusy, setCheckinBusy] = useState(false);
   const [backgroundImageKey, setBackgroundImageKey] = useState<string | undefined>(layout.backgroundImageKey);
   const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | undefined>(undefined);
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
   const [importantDates, setImportantDates] = useState<ImportantDate[]>(() => loadImportantDates());
 
@@ -469,21 +479,35 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   }, [backgroundImageKey, togetherSince, layout]);
 
   const handleBgImageSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
-    const key = createImageKey();
-    await saveImageDataUrl(dataUrl, key);
-    if (backgroundImageKey) await removeImageData(backgroundImageKey);
-    setBackgroundImageKey(key);
-    setBackgroundImageUrl(dataUrl);
-    if (event.target) event.target.value = "";
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || wallpaperBusy) return;
+    setWallpaperBusy(true);
+    setNotice(null);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const key = createImageKey();
+      await saveImageDataUrl(dataUrl, key);
+      if (backgroundImageKey) await removeImageData(backgroundImageKey);
+      setBackgroundImageKey(key);
+      setBackgroundImageUrl(dataUrl);
+    } catch {
+      setNotice("壁纸保存失败，请换一张图片再试。");
+    } finally {
+      setWallpaperBusy(false);
+    }
   };
 
   const handleRemoveBgImage = async () => {
-    if (backgroundImageKey) await removeImageData(backgroundImageKey);
-    setBackgroundImageKey(undefined);
-    setBackgroundImageUrl(undefined);
+    if (!backgroundImageKey || wallpaperBusy) return;
+    setWallpaperBusy(true);
+    try {
+      await removeImageData(backgroundImageKey);
+      setBackgroundImageKey(undefined);
+      setBackgroundImageUrl(undefined);
+    } finally {
+      setWallpaperBusy(false);
+    }
   };
 
   const cards = {
@@ -547,39 +571,45 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
 
   return (
     <main data-nimbus-scroll="home"
-      className={`home-page app-shell ${isSettingsPage ? "home-page--settings" : ""}${editMode ? " home-page--edit" : ""}${backgroundImageUrl ? " home-page--has-bg" : ""}`}
+      className={`home-page app-shell ${isSettingsPage ? "home-page--settings" : ""}${editMode ? " home-page--edit" : ""}${!isSettingsPage && backgroundImageUrl ? " home-page--has-bg" : ""}`}
       style={
         backgroundImageUrl
           ? { "--home-wallpaper": `url(${JSON.stringify(backgroundImageUrl)})` } as CSSProperties
           : undefined
       }
     >
-      <div className={`phone-shell ${isSettingsPage ? "phone-shell--settings" : ""}`}>
+      <div className="phone-shell">
         <div className="phone-shell__mask" aria-hidden="true" />
         <div className="phone-shell__content">
 
-          {/* ── Settings panels (edit mode only) ────────────────────────── */}
-          {editMode ? (
-            <div className="home-page__header app-shell__header">
-              <header className="home-header">
-                {isSettingsPage ? (
-                  <>
-                    <button type="button" className="edit-button edit-button-back" onClick={goBack}>
-                      返回
-                    </button>
-                    <button type="button" className="edit-button" onClick={() => navigate("/")}>
-                      完成
-                    </button>
-                    <h1 className="ui-title">主页设置</h1>
-                  </>
-                ) : (
-                  <button type="button" className="edit-button" onClick={() => setEditMode(false)}>
-                    完成
-                  </button>
-                )}
+          {isSettingsPage ? (
+            <div className="home-preferences">
+              <header className="home-preferences-heading">
+                <button type="button" className="blue-small-control" onClick={goBack} aria-label="返回">‹</button>
+                <h1>首页与壁纸</h1>
               </header>
 
-              {notice ? <p className="home-notice">{notice}</p> : null}
+              {notice && <p className="home-notice" role="status">{notice}</p>}
+
+              <section className="glass-card home-settings-card">
+                <h2 className="home-settings-title">首页壁纸</h2>
+                <div className="home-wallpaper-preview">
+                  {backgroundImageUrl ? <img src={backgroundImageUrl} alt="当前首页壁纸预览" /> : <span>Blue Hour</span>}
+                </div>
+                <div className="background-controls">
+                  <button type="button" className="ghost" disabled={wallpaperBusy} onClick={() => bgFileInputRef.current?.click()}>
+                    {backgroundImageKey ? "更换壁纸" : "上传壁纸"}
+                  </button>
+                  {backgroundImageKey && <button type="button" className="ghost" disabled={wallpaperBusy}
+                    onClick={() => void handleRemoveBgImage()}>移除壁纸</button>}
+                </div>
+                <input ref={bgFileInputRef} type="file" accept="image/*" hidden
+                  aria-label="选择首页壁纸" onChange={(event) => void handleBgImageSelected(event)} />
+              </section>
+
+              <Link className="glass-card home-preferences-link" to="/?edit=1">
+                编辑首页组件 <span aria-hidden="true">›</span>
+              </Link>
 
               <section className="glass-card home-settings-card">
                 <h2 className="home-settings-title ui-title">在一起时间</h2>
@@ -591,27 +621,6 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                     onChange={(event) => handleTogetherSinceChange(event.target.value)}
                   />
                 </label>
-              </section>
-
-              <section className="glass-card home-settings-card">
-                <h2 className="home-settings-title ui-title">背景图片</h2>
-                <div className="background-controls">
-                  <button type="button" className="ghost" onClick={() => bgFileInputRef.current?.click()}>
-                    {backgroundImageUrl ? "更换背景" : "上传背景"}
-                  </button>
-                  {backgroundImageUrl ? (
-                    <button type="button" className="ghost" onClick={() => void handleRemoveBgImage()}>
-                      移除
-                    </button>
-                  ) : null}
-                </div>
-                <input
-                  ref={bgFileInputRef}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(event) => void handleBgImageSelected(event)}
-                />
               </section>
 
               <section className="glass-card home-settings-card">
@@ -627,13 +636,14 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                       value={d.emoji}
                       maxLength={2}
                       onChange={(e) => updateImpDate(d.id, { emoji: e.target.value })}
-                      aria-label="emoji"
+                      aria-label="纪念日图标"
                     />
                     <input
                       className="impdate-name"
                       type="text"
                       value={d.name}
-                      placeholder="名字（如 咪咪生日）"
+                      placeholder="纪念日名称"
+                      aria-label="纪念日名称"
                       onChange={(e) => updateImpDate(d.id, { name: e.target.value })}
                     />
                     <input
@@ -647,7 +657,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                       type="button"
                       className="impdate-del"
                       onClick={() => removeImpDate(d.id)}
-                      aria-label="删除"
+                      aria-label="删除纪念日"
                     >
                       ✕
                     </button>
@@ -658,9 +668,9 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                 </div>
               </section>
             </div>
-          ) : null}
-
-          {notice && !editMode && <p className="home-notice" role="status">{notice}</p>}
+          ) : (
+            <>
+          {notice && <p className="home-notice" role="status">{notice}</p>}
           <div className="home-page__content app-shell__content">
             <div className="home-layout">
 
@@ -675,10 +685,10 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                 </div>
                 <div className="home-topbar-actions">
                   {!isSettingsPage && <button type="button" className="home-topbar-menu"
-                    onClick={() => setEditMode((v) => !v)} aria-label={editMode ? "完成编辑" : "编辑首页"}
+                    onClick={() => editMode ? closeEditor() : setEditMode(true)} aria-label={editMode ? "完成编辑" : "编辑首页"}
                     aria-pressed={editMode}><HomeIcon name={editMode ? "done" : "edit"} /></button>}
-                  <button type="button" className="home-topbar-settings" onClick={() => navigate("/settings")}
-                    aria-label="个人资料"><HomeIcon name="settings" /></button>
+                  <button type="button" className="home-topbar-settings" onClick={() => navigate(editMode ? "/home-layout" : "/settings")}
+                    aria-label={editMode ? "首页与壁纸" : "个人资料"}><HomeIcon name="settings" /></button>
                 </div>
               </div>
 
@@ -719,6 +729,8 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
               </div>}
             </div>
           </div>
+            </>
+          )}
 
         </div>
       </div>

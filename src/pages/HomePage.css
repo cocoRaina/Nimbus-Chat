@@ -7,16 +7,6 @@
   overflow-y: auto;
 }
 
-.home-page__header {
-  display: grid;
-  gap: 0.9rem;
-}
-
-.home-page .app-shell__header {
-  border-bottom: none;
-  box-shadow: none;
-}
-
 .home-page .app-shell__content {
   flex: none;
   overflow: visible;
@@ -448,36 +438,6 @@
 }
 
 /* ── Settings page panels ──────────────────────────────────── */
-.home-header {
-  text-align: center;
-  position: relative;
-}
-
-.home-header h1 {
-  margin: 0;
-  font-size: 1.15rem;
-  color: var(--ab-deep);
-}
-
-.edit-button {
-  position: absolute;
-  top: 0;
-  right: 0;
-  border: 1px solid rgba(197, 214, 236, 0.7);
-  background: rgba(222, 234, 245, 0.45);
-  color: var(--ab-ink);
-  border-radius: 999px;
-  padding: 0.32rem 0.75rem;
-  font-size: 0.85rem;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.edit-button-back {
-  right: auto;
-  left: 0;
-}
-
 .home-notice {
   margin: 0;
   text-align: center;
@@ -600,42 +560,6 @@
 @media (max-width: 420px) {
   .phone-shell__content {
     padding: 0 18px;
-  }
-}
-
-@media (max-width: 900px) {
-  .home-page--settings .home-page__header {
-    max-height: calc(100dvh - 10rem);
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-}
-
-@media (min-width: 901px) {
-  .home-page--settings .phone-shell {
-    width: min(1120px, 100%);
-    max-width: 1120px;
-    border-radius: 24px;
-  }
-
-  .home-page--settings .phone-shell__content {
-    display: grid;
-    grid-template-columns: minmax(340px, 0.9fr) minmax(0, 1.1fr);
-    grid-template-areas: "settings preview";
-    align-items: start;
-    gap: 1.5rem;
-  }
-
-  .home-page--settings .home-page__header {
-    grid-area: settings;
-    max-height: calc(100dvh - 4rem);
-    overflow-y: auto;
-    padding-right: 0.25rem;
-  }
-
-  .home-page--settings .home-page__content {
-    grid-area: preview;
-    height: calc(100dvh - 4rem);
   }
 }
 
@@ -965,7 +889,6 @@ html.no-fx .home-page.app-shell.home-page--has-bg {
   background-size: cover !important;
   background-position: center !important;
 }
-.home-page:not(.home-page--settings) .home-page__header { position: static; }
 
 /* Home composition follows the Blue Hour reference. */
 .home-page .phone-shell__content { padding-inline: clamp(16px, 4.5vw, 20px); }
@@ -1068,3 +991,38 @@ html.no-fx .home-page .home-widget .glass-card { background: var(--blue-bg); box
 .home-widget[data-size="2x1"] .home-dates-name { font-size: 12px; }
 .home-widget[data-size="2x1"] .home-dates-cd { font-size: 11px; }
 .home-widget .together-week-label { order: -1; font-size: 11px; color: var(--blue-ink); }
+
+.home-preferences {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding-block: 12px calc(24px + env(safe-area-inset-bottom));
+}
+.home-preferences-heading { display: flex; align-items: center; gap: 6px; }
+.home-preferences-heading h1 { margin: 0; font-size: 23px; }
+.home-page .home-preferences :is(.home-settings-card, .home-preferences-link) {
+  padding: 14px;
+  background: var(--blue-card);
+  border-color: var(--blue-border);
+}
+.home-wallpaper-preview {
+  display: grid;
+  place-items: center;
+  height: clamp(108px, 35vw, 170px);
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--blue-ink);
+  background: var(--blue-gradient);
+  font: 600 24px var(--font-serif);
+}
+.home-wallpaper-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.home-preferences-link { display: flex; align-items: center; justify-content: space-between; color: inherit; text-decoration: none; }
+.home-preferences :is(.ghost, .impdate-del) { min-height: 40px; }
+.home-preferences input { min-width: 0; max-width: 100%; }
+.home-preferences .together-input input { width: 100%; min-height: 44px; }
+.home-preferences .impdate-row { grid-template-columns: 48px minmax(0, 1fr) 40px; row-gap: 6px; }
+.home-preferences .impdate-date { grid-column: 2; grid-row: 2; width: 100%; }
+.home-preferences .impdate-del { grid-column: 3; grid-row: 1; width: 100%; }

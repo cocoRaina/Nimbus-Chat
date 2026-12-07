@@ -4,6 +4,7 @@ import type { ChangeEvent } from 'react'
 type LocalAvatarProps = {
   storageKey: string
   alt: string
+  uploadLabel?: string
 }
 
 // Shrink an uploaded image to a small avatar before storing. The old code put
@@ -38,7 +39,7 @@ const compressToAvatar = (file: File, max = 256): Promise<string> =>
     img.src = url
   })
 
-const LocalAvatar = ({ storageKey, alt }: LocalAvatarProps) => {
+const LocalAvatar = ({ storageKey, alt, uploadLabel }: LocalAvatarProps) => {
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(() => localStorage.getItem(storageKey))
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -72,12 +73,13 @@ const LocalAvatar = ({ storageKey, alt }: LocalAvatarProps) => {
 
   return (
     <div className="profile-avatar-wrap">
-      <button type="button" className="profile-avatar-button" onClick={handleAvatarClick} aria-label="上传头像">
+      <button type="button" className="profile-avatar-button" onClick={handleAvatarClick} aria-label={uploadLabel ?? "上传头像"}>
         {avatarDataUrl ? (
           <img className="profile-avatar-image" src={avatarDataUrl} alt={alt} />
         ) : (
           <span className="profile-avatar-placeholder" aria-hidden="true" />
         )}
+        {uploadLabel && <span className="profile-avatar-upload-label">{uploadLabel}</span>}
       </button>
       <input
         ref={fileInputRef}
