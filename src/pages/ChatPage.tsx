@@ -230,6 +230,8 @@ const splitAssistantSegments = (content: string): MsgSegment[] => {
 type MessageRowProps = {
   message: ChatMessage
   groupWithPrevious: boolean
+  avatar: string | null
+  avatarLabel: string
   // Telegram 式表情回应：挂在这条（user）消息气泡上的 emoji，由 ChatPage 从
   // 后续 assistant 消息的 [react:…] 令牌归属而来。
   reaction?: string
@@ -261,6 +263,8 @@ const SendingClock = () => (
 const MessageRow = memo(function MessageRow({
   message,
   groupWithPrevious,
+  avatar,
+  avatarLabel,
   reaction,
   tick,
   onStartLongPress,
@@ -365,6 +369,16 @@ const MessageRow = memo(function MessageRow({
             onPointerMove={onCancelLongPress}
             onContextMenu={(event) => onContextMenuOpen(event, message.id)}
           >
+            {isFirst && (
+              <span className="message-avatar" role="img" aria-label={avatarLabel}>
+                {avatar ? <img src={avatar} alt="" loading="lazy" /> : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <circle cx="12" cy="8" r="3.4" />
+                    <path d="M5 20v-1a7 7 0 0 1 14 0v1" strokeLinecap="round" />
+                  </svg>
+                )}
+              </span>
+            )}
             {isFirst && message.meta?.attachments && message.meta.attachments.length > 0 ? (
               <div className="message-attachments">
                 {message.meta.attachments.map((att, attIdx) =>
@@ -600,6 +614,7 @@ const ChatPage = ({
     if (typeof window === 'undefined') return null
     return window.localStorage.getItem('syzygy-homepage-avatar')
   }, [])
+  const [myAvatar] = useState(() => window.localStorage.getItem('my-homepage-avatar'))
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null)
   const [compressionDialog, setCompressionDialog] = useState<string | null>(null)
   const [uploadErrorDialog, setUploadErrorDialog] = useState(false)
@@ -2175,6 +2190,8 @@ const ChatPage = ({
                 <MessageRow
                   message={message}
                   groupWithPrevious={groupWithPrevious}
+                  avatar={message.role === 'user' ? myAvatar : assistantAvatar}
+                  avatarLabel={message.role === 'user' ? '我的头像' : `${assistantName}的头像`}
                   reaction={reactionByMessageId.get(message.id)}
                   tick={
                     user &&
