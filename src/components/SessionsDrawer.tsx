@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { memo, useCallback, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { ChatSession } from '../types'
 import ConfirmDialog from './ConfirmDialog'
 import './SessionsDrawer.css'
@@ -222,6 +223,7 @@ const SessionsDrawer = ({
               </button>
             </div>
           </div>
+          <Link className="drawer-all-sessions" to="/chats" onClick={onClose}>搜索全部会话 <span aria-hidden="true">›</span></Link>
           <div className="drawer-tabs" role="tablist" aria-label="会话分组">
             <button
               type="button"

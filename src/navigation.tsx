@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
 
 const tabs = [
   { path: '/', label: 'Home', icon: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z' },
-  { path: '/chats', label: 'Chat', icon: 'M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z' },
+  { path: '/chat', label: 'Chat', icon: 'M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z' },
   { path: '/studio', label: 'Studio', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9' },
   { path: '/life', label: 'Life', icon: 'M12 21v-9 M12 15C5 15 3 11 3 6c6 0 9 3 9 9z M12 12c0-6 4-9 9-9 0 6-3 9-9 9z' },
 ]
 
-const isTab = (path: string) => tabs.some((tab) => tab.path === path)
+const isTab = (path: string) => path === '/chats' || tabs.some((tab) => tab.path === path)
 
 function consumeBack() {
   for (const type of ['nimbus:modalback', 'nimbus:drawerback', 'nimbus:backbutton']) {
@@ -117,12 +117,14 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
   return (
     <nav className="blue-tabbar" aria-label="主导航">
       {tabs.map(({ path, label, icon }) => (
-        <NavLink key={path} to={path} end onClick={(event) => {
+        <Link key={path} to={path}
+          aria-current={pathname === path || (path === '/chat' && pathname === '/chats') ? 'page' : undefined}
+          onClick={(event) => {
           if (pathname === path) event.preventDefault()
         }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
           <span>{label}</span>
-        </NavLink>
+        </Link>
       ))}
     </nav>
   )

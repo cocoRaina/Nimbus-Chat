@@ -6442,34 +6442,22 @@ const NewSessionRedirect = ({
   onCreateSession: (title?: string) => Promise<ChatSession>
 }) => {
   const navigate = useNavigate()
-  const hasInitializedRef = useRef(false)
+  const created = useRef<Promise<ChatSession> | null>(null)
   useEffect(() => {
-    if (hasInitializedRef.current) {
+    if (!sessionsReady) return
+    const latest = selectMostRecentSession(sessions)
+    if (latest) {
+      navigate(`/chat/${latest.id}`, { replace: true })
       return
     }
-    if (!sessionsReady) {
-      return
-    }
-    hasInitializedRef.current = true
     let active = true
-    const create = async () => {
-      if (sessions.length > 0) {
-        const targetSession = selectMostRecentSession(sessions)
-        if (targetSession) {
-          navigate(`/chat/${targetSession.id}`, { replace: true })
-        }
-        return
-      }
-      const newSession = await onCreateSession()
-      if (!active) {
-        return
-      }
-      navigate(`/chat/${newSession.id}`, { replace: true })
-    }
-    create()
-    return () => {
-      active = false
-    }
+    const session = created.current ??= onCreateSession()
+    void session.then((entry) => {
+      if (active) navigate(`/chat/${entry.id}`, { replace: true })
+    }).catch(() => {
+      if (active) navigate('/chats', { replace: true })
+    })
+    return () => { active = false }
   }, [navigate, onCreateSession, sessions, sessionsReady])
   return null
 }

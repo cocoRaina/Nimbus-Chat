@@ -246,3 +246,13 @@
     gap: 2px;
   }
 }
+
+.drawer-all-sessions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 38px;
+  color: var(--blue-ink);
+  text-decoration: none;
+  font-size: 13px;
+}
