@@ -113,3 +113,23 @@ test('only the designated authenticated user can reach the Studio endpoint', () 
   authorize({ authMethod: 'jwt', user: { role: 'authenticated', sub: 'owner' } }, {}, () => { allowed = true })
   assert.equal(allowed, true)
 })
+
+test('shared turn passes the Codex reply to Xiaoji once and labels both replies', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nimbus-studio-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  let calls = 0
+  const studio = createStudio({
+    cwd: dir, home: dir, file: join(dir, 'state.json'),
+    createServer: () => fakeServer(),
+    async xiaoji(messages) {
+      calls += 1
+      assert.deepEqual(messages.map(({ text }) => text), ['check the VPS', 'authoritative'])
+      return 'Xiaoji reply'
+    },
+  })
+  const events = []
+  assert.equal(await studio.post('check the VPS', (event) => events.push(event), null, 'both'), 200)
+  assert.equal(calls, 1)
+  assert.deepEqual(events.at(-1).messages.map(({ speaker }) => speaker), [undefined, undefined, 'xiaoji'])
+  assert.equal(events.at(-1).messages.at(-1).text, 'Xiaoji reply')
+})

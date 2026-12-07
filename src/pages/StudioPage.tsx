@@ -9,23 +9,33 @@ type StudioTool = {
   label: string
   status: 'running' | 'completed' | 'failed' | 'interrupted'
 }
-type StudioMessage = { id: string; role: 'user' | 'assistant'; text: string; tools?: StudioTool[] }
-type StudioState = { messages: StudioMessage[]; running: boolean; blocked: boolean; error: string | null }
+type StudioMessage = { id: string; role: 'user' | 'assistant'; speaker?: 'xiaoji'; text: string; tools?: StudioTool[] }
+type StudioState = { messages: StudioMessage[]; running: boolean; blocked: boolean; error: string | null; xiaojiAvailable?: boolean }
 type StudioEvent = { type: 'start' } | { type: 'delta'; text: string } | { type: 'tool'; tool: StudioTool } | ({ type: 'done' } & StudioState)
 
-async function studioRequest(signal: AbortSignal, text?: string) {
+type Patrol = {
+  checkedAt: string
+  memoryUsed: number
+  diskUsed: number | null
+  load1: number
+  services: { name: string; online: boolean }[] | null
+}
+
+type Participants = 'codex' | 'both'
+
+async function studioRequest(signal: AbortSignal, text?: string, resource = 'codex', participants: Participants = 'codex') {
   const base = getVpsUrl()
   if (!base) throw new Error('请先填写 VPS 地址。')
   const url = new URL(base)
   if (url.protocol !== 'https:') throw new Error('Studio 需要 HTTPS 的 VPS 地址。')
   const { data } = await supabase?.auth.getSession() ?? {}
   if (!data?.session?.access_token) throw new Error('请重新登录后使用 Studio。')
-  const endpoint = base + '/api/studio/codex'
+  const endpoint = base + '/api/studio/' + resource
   const init = {
     method: text === undefined ? 'GET' : 'POST',
     signal,
     headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
-    body: text === undefined ? undefined : JSON.stringify({ text }),
+    body: text === undefined ? undefined : JSON.stringify({ text, participants }),
   }
   const res = isNativeStreamAvailable()
     ? await nativeStreamFetchOrThrow(endpoint, { ...init, rejectRedirects: true })
@@ -83,6 +93,8 @@ function ToolRecords({ tools }: { tools: StudioTool[] }) {
 export default function StudioPage() {
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
+  const [participants, setParticipants] = useState<Participants>('codex')
+  const [patrol, setPatrol] = useState<Patrol | null>(null)
   const [partial, setPartial] = useState('')
   const [outgoing, setOutgoing] = useState('')
   const [tools, setTools] = useState<StudioTool[]>([])
@@ -119,6 +131,26 @@ export default function StudioPage() {
     }
   }, [hasVps, sending, state?.running, refresh])
 
+  useEffect(() => {
+    if (!hasVps) return
+    const controller = new AbortController()
+    const refreshPatrol = async () => {
+      try {
+        const response = await studioRequest(controller.signal, undefined, 'patrol')
+        const data = await response.json() as { report: Patrol | null }
+        if (!controller.signal.aborted) setPatrol(data.report)
+      } catch {
+        if (!controller.signal.aborted) setPatrol(null)
+      }
+    }
+    void refreshPatrol()
+    const timer = window.setInterval(() => void refreshPatrol(), 60_000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [hasVps])
+
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -133,7 +165,7 @@ export default function StudioPage() {
     setPartial('')
     setTools([])
     try {
-      await readStudioEvents(await studioRequest(controller.signal, text), (update) => {
+      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', state.xiaojiAvailable ? participants : 'codex'), (update) => {
         if (update.type === 'start') {
           accepted = true
           setDraft('')
@@ -166,12 +198,25 @@ export default function StudioPage() {
 
   return (
     <main className="blue-page blue-simple studio-chat" data-nimbus-scroll="studio">
-      <header className="blue-page-heading blue-simple-heading"><h1>编码工作台</h1></header>
-      <section className="blue-surface studio-conversation" aria-label="与阿 G 的会话">
-        <header><h2>阿 G</h2><small>{sending || state?.running ? '处理中…' : 'Codex · 只读工作区'}</small></header>
+      <header className="blue-page-heading blue-simple-heading studio-heading">
+        <h1>编码工作台</h1>
+        <Link to="/console">打开 Console</Link>
+      </header>
+      {patrol && <details className="blue-surface studio-tools">
+        <summary>VPS 巡检 · {new Date(patrol.checkedAt).toLocaleString()}</summary>
+        <ul>
+          <li>内存 {patrol.memoryUsed}% · 根磁盘 {patrol.diskUsed === null ? '未知' : patrol.diskUsed + '%'}</li>
+          <li>1 分钟平均负载 {patrol.load1}</li>
+          {patrol.services?.map(({ name, online }) => <li key={name}>{name} · {online ? '在线' : '离线'}</li>)}
+          {!patrol.services && <li>服务状态暂不可用</li>}
+        </ul>
+      </details>}
+      <section className="blue-surface studio-conversation" aria-label="工作台会话">
+        <header><h2>协作会话</h2><small>{sending || state?.running ? '处理中…' : 'Codex · 只读工作区'}</small></header>
         {!hasVps ? <p>先在设置填写 VPS 地址，再连接阿 G。<Link to="/settings/preferences?section=vps">打开 VPS 设置</Link></p>
           : !state && !error ? <p role="status">正在连接…</p> : null}
-        {state?.messages.map(({ id, role, text, tools }) => <article key={id}>
+        {state?.messages.map(({ id, role, speaker, text, tools }) => <article key={id}>
+          {role === 'assistant' && <small>{speaker === 'xiaoji' ? '小机' : '小 G'}</small>}
           {tools && <ToolRecords tools={tools} />}
           {text && <p className={`studio-message studio-message--${role}`}>{text}</p>}
         </article>)}
@@ -186,7 +231,12 @@ export default function StudioPage() {
           void refresh(controller.signal)
         }}>刷新会话</button>}
         {state && !state.blocked && <form onSubmit={(event) => void send(event)}>
-          <textarea aria-label="给阿 G 的消息" placeholder="给阿 G 发消息…" rows={2} maxLength={8000}
+          {state.xiaojiAvailable && <select aria-label="回复对象" disabled={sending}
+            value={participants} onChange={(event) => setParticipants(event.target.value as Participants)}>
+            <option value="codex">小 G</option>
+            <option value="both">三方协作</option>
+          </select>}
+          <textarea aria-label="工作台消息" placeholder="发消息…" rows={2} maxLength={8000}
             value={draft} onChange={(event) => setDraft(event.target.value)} />
           <button className="btn-primary" type="submit" disabled={sending || state.running || !draft.trim()}>发送</button>
         </form>}

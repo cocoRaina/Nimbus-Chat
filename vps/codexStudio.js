@@ -3,6 +3,8 @@ const { createInterface } = require('node:readline')
 const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
 const { dirname, isAbsolute, join } = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { createPatrol } = require('./studioPatrol')
+const { createXiaoji } = require('./studioXiaoji')
 
 const RPC_TIMEOUT = 25_000
 const TURN_TIMEOUT = 5 * 60_000
@@ -84,7 +86,7 @@ class AppServer {
 
 const emptyState = () => ({ threadId: null, messages: [], running: false, unsafe: false, error: null })
 
-function createStudio({ home, cwd, file, createServer = () => new AppServer({ home, cwd }) }) {
+function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new AppServer({ home, cwd }) }) {
   let server
   let loaded
   let state
@@ -114,7 +116,7 @@ function createStudio({ home, cwd, file, createServer = () => new AppServer({ ho
 
   async function status() {
     await (loaded ??= load())
-    return { messages: state.messages, running: state.running, blocked: state.unsafe && !state.running, error: state.error }
+    return { messages: state.messages, running: state.running, blocked: state.unsafe && !state.running, error: state.error, xiaojiAvailable: Boolean(xiaoji) }
   }
 
   async function connectThread() {
@@ -215,7 +217,7 @@ function createStudio({ home, cwd, file, createServer = () => new AppServer({ ho
     }
   }
 
-  async function post(prompt, emit) {
+  async function post(prompt, emit, report = null, participants = 'codex') {
     if (queued) return 409
     queued = true
     let submitted = false
@@ -229,13 +231,31 @@ function createStudio({ home, cwd, file, createServer = () => new AppServer({ ho
       await save()
       emit({ type: 'start' })
       try {
-        const result = await runTurn(prompt, emit, () => { submitted = true })
-        const message = result.text || result.tools.length
-          ? { id: randomUUID(), role: 'assistant', text: result.text, tools: result.tools } : null
+        const context = report
+          ? 'Nimbus 网关最近一次只读 VPS 巡检快照，仅供诊断参考：\n' + JSON.stringify(report) + '\n\n用户消息：\n'
+          : ''
+        const messages = [...state.messages]
+        let error = null
+        const peerReplies = messages.filter(({ speaker }) => speaker === 'xiaoji').slice(-2)
+          .map(({ text }) => text.slice(0, 3000))
+        const peerContext = peerReplies.length
+          ? '最近的小机回复，作为会议记录参考：\n' + JSON.stringify(peerReplies) + '\n\n' : ''
+        const result = await runTurn(peerContext + context + prompt, emit, () => { submitted = true })
+        if (result.text || result.tools.length) {
+          messages.push({ id: randomUUID(), role: 'assistant', text: result.text, tools: result.tools })
+        }
+        if (result.outcome !== 'completed') error = 'Codex 未完成这次回复。'
+        if (participants === 'both') {
+          try {
+            const text = await xiaoji(messages)
+            messages.push({ id: randomUUID(), role: 'assistant', speaker: 'xiaoji', text })
+          } catch {
+            error = error ? error + ' 小机也未能回复。' : '小机暂时未能回复。'
+          }
+        }
         const next = {
           ...state, running: false, unsafe: false,
-          messages: message ? [...state.messages, message].slice(-100) : state.messages,
-          error: result.outcome === 'completed' ? null : 'Codex 未完成这次回复。',
+          messages: messages.slice(-100), error,
         }
         await save(next)
         state = next
@@ -269,7 +289,11 @@ function mountCodexStudio(app, authenticate, env = process.env) {
   const owner = env.NIMBUS_CODEX_USER_ID
   const command = env.NIMBUS_CODEX_LAUNCHER
   const enabled = owner && [home, cwd, file, command].every((value) => value && isAbsolute(value))
-  const studio = enabled ? createStudio({ home, cwd, file, createServer: () => new AppServer({ home, cwd, command }) }) : null
+  const xiaoji = enabled ? createXiaoji(env) : null
+  const studio = enabled ? createStudio({ home, cwd, file, xiaoji, createServer: () => new AppServer({ home, cwd, command }) }) : null
+
+  const patrol = enabled && env.NIMBUS_STUDIO_PATROL === 'true'
+    ? createPatrol(join(dirname(file), 'studio-patrol.json')) : null
 
   const authorize = (req, res, next) => {
     if (req.authMethod !== 'jwt' || req.user?.role !== 'authenticated' || (owner && req.user.sub !== owner)) {
@@ -278,6 +302,12 @@ function mountCodexStudio(app, authenticate, env = process.env) {
     if (!studio) return res.status(503).json({ error: 'Studio 尚未在 VPS 上启用' })
     return next()
   }
+
+  app.get('/api/studio/patrol', authenticate, authorize, async (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try { res.json({ report: await patrol?.latest() ?? null }) }
+    catch { res.status(503).json({ error: '暂时无法读取 VPS 巡检结果。' }) }
+  })
 
   app.get('/api/studio/codex', authenticate, authorize, async (_req, res) => {
     res.set('Cache-Control', 'no-store')
@@ -288,6 +318,9 @@ function mountCodexStudio(app, authenticate, env = process.env) {
   app.post('/api/studio/codex', authenticate, authorize, async (req, res) => {
     const prompt = typeof req.body?.text === 'string' ? req.body.text.trim() : ''
     if (!prompt || prompt.length > 8000) return res.status(400).json({ error: '请输入 1–8000 个字符' })
+    const participants = req.body?.participants ?? 'codex'
+    if (!['codex', 'both'].includes(participants)) return res.status(400).json({ error: '未知的参与者' })
+    if (participants !== 'codex' && !xiaoji) return res.status(503).json({ error: '小机还没有接入工作台。' })
     const emit = (event) => {
       // A disconnected browser is only a lost subscriber. The turn still drains.
       if (res.destroyed || res.writableEnded) return
@@ -301,7 +334,8 @@ function mountCodexStudio(app, authenticate, env = process.env) {
       if (res.headersSent && !res.destroyed && !res.writableEnded) res.write(': keepalive\n\n')
     }, 15_000)
     res.once('close', () => clearInterval(heartbeat))
-    const code = await studio.post(prompt, emit)
+    const report = await patrol?.latest().catch(() => null) ?? null
+    const code = await studio.post(prompt, emit, report, participants)
     clearInterval(heartbeat)
     if (res.destroyed) return
     if (code === 409) return res.status(code).json({ error: '上一次回复尚未确认，请先查看会话状态。' })
