@@ -12,6 +12,23 @@
 
 ---
 
+## Studio 手机工作台
+
+在手机浏览器或 Android App 打开底部的 **Studio**，用已配置的站点账号登录即可巡检。Studio 需要部署自己的 VPS 服务，并在应用中配置 VPS 地址。
+
+- **查看巡检**可以看到最近一次快照，包括内存、根磁盘、平均负载和服务在线状态。**VPS 急救**可以主动检查服务与端口。
+- **VPS 急救**走独立维修服务。VPS、Nginx 和登录验证仍可用时，即使 Nimbus API 无响应，也可以在确认后尝试恢复 Nimbus API，或在配置检查通过后重载 Nginx。整台 VPS 失联或 HTTPS 入口不可用时，需从云控制台恢复。
+- **在聊天里排障**可以从首页直接发送任务，再在发送框旁选择「小 G」或「三方协作」。小 G 使用 Codex 的模型选择，小机使用服务端配置的模型。
+- **审阅代码改动**时，小 G 在只读工作区提出补丁。GitHub 集成启用后，可在对应回复下预览差异，经确认创建草稿 PR，再到 GitHub 审阅和合并。
+
+| 改动 | 提交 |
+| --- | --- |
+| 独立维修服务与手机入口 | [`ed81aa7`](https://github.com/cocoRaina/Nimbus-Chat/commit/ed81aa7043e2f5b1b491518ae72f60aa0024de4f) |
+| 聊天内预览差异和创建草稿 PR | [`9fcceff`](https://github.com/cocoRaina/Nimbus-Chat/commit/9fcceff4bfc040719b3cde590444097575fd8683) |
+| Studio 首页、巡检与急救按钮、聊天模式切换 | [`19b8e8c`](https://github.com/cocoRaina/Nimbus-Chat/commit/19b8e8cad879b7b157002ff24a34e48967e7396f) |
+
+---
+
 ## 📚 专题文档
 
 长篇内容都拆到 `docs/` 下，README 只留功能清单和使用说明：
