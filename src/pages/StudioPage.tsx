@@ -4,7 +4,8 @@ import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/str
 import { getVpsUrl } from '../storage/vpsConfig'
 import studioG from '../assets/studio-g.webp'
 import studioXiaoji from '../assets/studio-xiaoji.webp'
-import studioWindow from '../assets/studio-window.webp'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import StudioMaintenance from './StudioMaintenance'
 import StudioActions from './StudioActions'
 import { supabase } from '../supabase/client'
@@ -37,6 +38,7 @@ type Quota = {
 }
 
 type Participants = 'codex' | 'both'
+type StudioModel = { id: string; label: string; isDefault: boolean }
 
 async function studioRequest(signal: AbortSignal, text?: string, resource = 'codex', participants: Participants = 'codex', payload?: object) {
   const base = getVpsUrl()
@@ -104,9 +106,18 @@ function StudioAvatar({ peer = false }: { peer?: boolean }) {
   return <img className="studio-avatar" src={peer ? studioXiaoji : studioG} alt="" />
 }
 
+function StudioReply({ text }: { text: string }) {
+  return <div className="studio-message studio-message--assistant studio-markdown">
+    <ReactMarkdown remarkPlugins={[remarkGfm]} disallowedElements={['img']}
+      components={{ a: (props) => <a href={props.href} target="_blank" rel="noopener noreferrer">{props.children}</a> }}>
+      {text}
+    </ReactMarkdown>
+  </div>
+}
+
 function ToolRecords({ tools }: { tools: StudioTool[] }) {
   if (!tools.length) return null
-  return <details className="studio-timeline" open>
+  return <details className="studio-timeline">
     <summary>工具记录 <small>{tools.length} 步</small></summary>
     <ol>{tools.map((tool) => <li key={tool.id} data-status={tool.status}>
       <span>{tool.label}</span><small>{toolStatus[tool.status]}</small>
@@ -148,6 +159,26 @@ export default function StudioPage() {
   const [sending, setSending] = useState(false)
   const request = useRef<AbortController | null>(null)
   const hasVps = Boolean(getVpsUrl())
+
+  const [models, setModels] = useState<StudioModel[] | null>(null)
+  const [chosenModel, setChosenModel] = useState('')
+  const [modelError, setModelError] = useState(false)
+  const [modelRefresh, setModelRefresh] = useState(0)
+  const selectedModel = models?.find(({ id }) => id === chosenModel)
+
+  useEffect(() => {
+    if (!hasVps || !inConversation) return
+    const controller = new AbortController()
+    setModelError(false)
+    void studioRequest(controller.signal, undefined, 'models')
+      .then((response) => response.json())
+      .then((result: { models: StudioModel[] }) => {
+        if (!Array.isArray(result.models)) throw new Error('模型列表无效')
+        if (!controller.signal.aborted) setModels(result.models)
+      })
+      .catch(() => { if (!controller.signal.aborted) setModelError(true) })
+    return () => controller.abort()
+  }, [hasVps, inConversation, modelRefresh])
 
   const refresh = useCallback(async (signal: AbortSignal) => {
     try {
@@ -241,7 +272,7 @@ export default function StudioPage() {
     setPartial('')
     setTools([])
     try {
-      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', participants), (update) => {
+      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', participants, { text, participants, ...(!modelError && selectedModel ? { model: selectedModel.id } : {}) }), (update) => {
         if (update.type === 'start') {
           accepted = true
           setDraft('')
@@ -280,18 +311,17 @@ export default function StudioPage() {
   if (!inConversation) return (
     <main className="blue-page blue-simple studio-chat studio-home" data-nimbus-scroll="studio">
       <header className="studio-banner">
-        <img src={studioWindow} alt="" fetchPriority="high" />
         <div className="studio-banner-content">
           <div className="studio-heading"><h1>Studio</h1><Link to="/console">Console <span aria-hidden="true">›</span></Link></div>
-          <span className="studio-repo">Nimbus-Chat · main</span>
+          <p className="studio-repo">Nimbus-Chat</p>
         </div>
       </header>
       <div className="studio-modes" aria-label="选择会话模式">
         <button type="button" onClick={() => openConversation('codex')}>
-          <StudioAvatar /><strong>小 G</strong><span aria-hidden="true">›</span>
+          <span className="studio-mode-avatars"><StudioAvatar /></span><span className="studio-mode-copy"><strong>小 G</strong><small>单独对话</small></span><span aria-hidden="true">›</span>
         </button>
         <button type="button" disabled={!state?.xiaojiAvailable} onClick={() => openConversation('both')}>
-          <StudioAvatar peer /><strong>三方协作</strong><span aria-hidden="true">›</span>
+          <span className="studio-mode-avatars"><StudioAvatar /><StudioAvatar peer /></span><span className="studio-mode-copy"><strong>三方协作</strong><small>你、小 G 和小机</small></span><span aria-hidden="true">›</span>
         </button>
       </div>
       {recent && <section className="studio-recent" aria-labelledby="studio-recent-title">
@@ -302,9 +332,10 @@ export default function StudioPage() {
       </section>}
       {!hasVps && <p><Link to="/settings/preferences?section=vps">设置 VPS 地址</Link></p>}
       {error && <p role="status">{error}</p>}
-      {hasVps && <StudioMaintenance request={(signal, resource, payload) =>
-        studioRequest(signal, undefined, resource, 'codex', payload)} />}
-      {hasVps && <div className="studio-overview">
+      {hasVps && <section className="studio-overview" aria-label="运行状态">
+        <h2>运行状态</h2>
+        <StudioMaintenance request={(signal, resource, payload) =>
+          studioRequest(signal, undefined, resource, 'codex', payload)} />
         {patrol && <details className="studio-stat">
           <summary><strong>VPS 巡检</strong>
             <small>{patrol.services?.length ? patrol.services.every((service) => service.online) ? '服务在线' : '有服务离线' : '状态未知'}</small>
@@ -330,7 +361,7 @@ export default function StudioPage() {
           {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
           <button className="ghost" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
         </details>
-      </div>}
+      </section>}
     </main>
   )
 
@@ -380,13 +411,13 @@ export default function StudioPage() {
             <StudioAvatar peer={speaker === 'xiaoji'} />
             <strong>{speaker === 'xiaoji' ? '小机' : '小 G'}</strong>
           </div>}
-          {text && <p className={`studio-message studio-message--${role}`}>{text}</p>}
+          {text && (role === 'assistant' ? <StudioReply text={text} /> : <p className="studio-message studio-message--user">{text}</p>)}
           {tools && <ToolRecords tools={tools} />}
         </article>)}
         {outgoing && <p className="studio-message studio-message--user">{outgoing}</p>}
         {(partial || tools.length > 0) && <article className="studio-turn studio-turn--assistant">
           <div className="studio-speaker"><StudioAvatar /><strong>小 G</strong></div>
-          {partial && <p className="studio-message studio-message--assistant">{partial}</p>}
+          {partial && <StudioReply text={partial} />}
           <ToolRecords tools={tools} />
         </article>}
         {suggestedDiff && state?.githubAvailable && !showActions && <button type="button" className="studio-review"
@@ -401,6 +432,15 @@ export default function StudioPage() {
         }}>刷新会话</button>}
       </div>
 
+      {hasVps && <div className="studio-model-control">
+        <label htmlFor="studio-model">小 G 模型</label>
+        {modelError ? <button type="button" onClick={() => setModelRefresh((value) => value + 1)}>模型暂不可选 · 重试</button>
+          : <select id="studio-model" aria-label="小 G 模型" value={selectedModel?.id ?? ''} disabled={busy || !models?.length}
+              onChange={(event) => setChosenModel(event.target.value)}>
+            <option value="">{models ? '跟随会话' : '读取模型…'}</option>
+            {models?.map(({ id, label, isDefault }) => <option key={id} value={id}>{label}{isDefault ? '（默认）' : ''}</option>)}
+          </select>}
+      </div>}
       {state && !state.blocked && <form className="studio-composer" onSubmit={(event) => void send(event)}>
         <textarea aria-label="工作台消息" placeholder={collaboration ? '发给小 G 和小机…' : '发给小 G…'}
           rows={1} maxLength={8000} value={draft} onChange={(event) => setDraft(event.target.value)} />

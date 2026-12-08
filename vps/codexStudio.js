@@ -112,6 +112,8 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
   let boundServer
   let quotaRequest
   let quotaCache
+  let modelsRequest
+  let modelsCache
   let loaded
   let state
   let queued = false
@@ -182,6 +184,36 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     return quotaRequest
   }
 
+  async function readModels() {
+    if (modelsCache && Date.now() - modelsCache.checkedAt < 60_000) return modelsCache
+    if (!modelsRequest) {
+      modelsRequest = (async () => {
+        const runtime = await connectRuntime()
+        const models = new Map()
+        let cursor
+        const seen = new Set()
+        do {
+          const page = await runtime.request('model/list', { cursor, limit: 50, includeHidden: false }, { optional: true })
+          if (!Array.isArray(page?.data)) throw new Error('Codex 未返回模型列表')
+          for (const entry of page.data) {
+            if (typeof entry?.model !== 'string' || !entry.model || entry.hidden) continue
+            models.set(entry.model, {
+              id: entry.model,
+              label: typeof entry.displayName === 'string' && entry.displayName.trim() ? entry.displayName : entry.model,
+              isDefault: entry.isDefault === true,
+            })
+          }
+          cursor = typeof page.nextCursor === 'string' && page.nextCursor ? page.nextCursor : undefined
+          if (cursor && (seen.has(cursor) || seen.size >= 10)) throw new Error('模型列表分页异常')
+          if (cursor) seen.add(cursor)
+        } while (cursor)
+        modelsCache = { checkedAt: Date.now(), models: [...models.values()] }
+        return modelsCache
+      })().finally(() => { modelsRequest = null })
+    }
+    return modelsRequest
+  }
+
   async function connectThread() {
     const runtime = await connectRuntime()
     if (runtime === boundServer) return runtime
@@ -204,7 +236,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     }
   }
 
-  async function runTurn(prompt, emit, send) {
+  async function runTurn(prompt, emit, send, model) {
     const active = await connectThread()
     const deadline = setTimeout(() => active.stop(), TURN_TIMEOUT)
     const early = []
@@ -264,6 +296,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
         sandboxPolicy: { type: 'readOnly', networkAccess: false },
         approvalPolicy: 'never',
         input: [{ type: 'text', text: prompt }],
+        ...(model ? { model } : {}),
       })
       turnId = result?.turn?.id
       if (typeof turnId !== 'string' || !turnId) throw new Error('缺少 Codex 轮次 ID')
@@ -280,7 +313,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     }
   }
 
-  async function post(prompt, emit, report = null, participants = 'codex') {
+  async function post(prompt, emit, report = null, participants = 'codex', model) {
     if (queued || restartUntil > Date.now()) return 409
     queued = true
     let submitted = false
@@ -303,7 +336,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
           .map(({ text }) => text.slice(0, 3000))
         const peerContext = peerReplies.length
           ? '最近的小机回复，作为会议记录参考：\n' + JSON.stringify(peerReplies) + '\n\n' : ''
-        const result = await runTurn(peerContext + context + prompt, emit, () => { submitted = true })
+        const result = await runTurn(peerContext + context + prompt, emit, () => { submitted = true }, model)
         if (result.text || result.tools.length) {
           messages.push({ id: randomUUID(), role: 'assistant', text: result.text, tools: result.tools })
         }
@@ -342,7 +375,7 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
     }
   }
 
-  return { status, post, readQuota, reserveRestart, releaseRestart: () => { restartUntil = 0 } }
+  return { status, post, readQuota, readModels, reserveRestart, releaseRestart: () => { restartUntil = 0 } }
 }
 
 function mountCodexStudio(app, authenticate, env = process.env, restart = null) {
@@ -399,6 +432,12 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
     catch { res.status(503).json({ error: '暂时无法读取 Codex 额度。' }) }
   })
 
+  app.get('/api/studio/models', authenticate, authorize, async (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try { res.json(await studio.readModels()) }
+    catch { res.status(503).json({ error: '暂时无法读取小 G 的模型列表。' }) }
+  })
+
   app.get('/api/studio/patrol', authenticate, authorize, async (_req, res) => {
     res.set('Cache-Control', 'no-store')
     try { res.json({ report: await patrol?.latest() ?? null }) }
@@ -417,6 +456,18 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
     const participants = req.body?.participants ?? 'codex'
     if (!['codex', 'both'].includes(participants)) return res.status(400).json({ error: '未知的参与者' })
     if (participants !== 'codex' && !xiaoji) return res.status(503).json({ error: '小机还没有接入工作台。' })
+    const model = req.body?.model
+    if (model !== undefined) {
+      if (typeof model !== 'string' || !model || model.length > 200) {
+        return res.status(400).json({ error: '小 G 模型参数无效。' })
+      }
+      try {
+        const { models } = await studio.readModels()
+        if (!models.some(({ id }) => id === model)) return res.status(400).json({ error: '当前账号没有这个模型，请重新选择。' })
+      } catch {
+        return res.status(503).json({ error: '暂时无法验证小 G 模型，请稍后重试。' })
+      }
+    }
     const emit = (event) => {
       // A disconnected browser is only a lost subscriber. The turn still drains.
       if (res.destroyed || res.writableEnded) return
@@ -431,7 +482,7 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
     }, 15_000)
     res.once('close', () => clearInterval(heartbeat))
     const report = await patrol?.latest().catch(() => null) ?? null
-    const code = await studio.post(prompt, emit, report, participants)
+    const code = await studio.post(prompt, emit, report, participants, model)
     clearInterval(heartbeat)
     if (res.destroyed) return
     if (code === 409) return res.status(code).json({ error: '上一次回复尚未确认，请先查看会话状态。' })

@@ -228,3 +228,37 @@ test('validates Studio bearer tokens with the configured Supabase project', asyn
   assert.deepEqual(req.user, { role: 'authenticated', sub: 'verified-user' })
   assert.equal(verificationCalls, 4)
 })
+
+test('lists selectable Codex models across pages and forwards an explicit override to the turn', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nimbus-studio-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const server = fakeServer()
+  const request = server.request.bind(server)
+  const cursors = []
+  const turnModels = []
+  server.request = async (method, params) => {
+    if (method === 'model/list') {
+      cursors.push(params.cursor)
+      assert.equal(params.includeHidden, false)
+      return params.cursor
+        ? { data: [{ model: 'alternate', displayName: 'Alternate' }] }
+        : { data: [
+          { model: 'primary', displayName: 'Primary', isDefault: true },
+          { model: 'hidden', hidden: true },
+        ], nextCursor: 'second' }
+    }
+    if (method === 'turn/start') turnModels.push(params.model)
+    return request(method, params)
+  }
+  const studio = createStudio({ cwd: dir, home: dir, file: join(dir, 'state.json'), createServer: () => server })
+  const [catalogue, concurrent] = await Promise.all([studio.readModels(), studio.readModels()])
+  assert.deepEqual(catalogue.models, [
+    { id: 'primary', label: 'Primary', isDefault: true },
+    { id: 'alternate', label: 'Alternate', isDefault: false },
+  ])
+  assert.deepEqual(concurrent, catalogue)
+  assert.deepEqual(cursors, [undefined, 'second'])
+  assert.equal(await studio.post('choose alternate', () => {}, null, 'codex', 'alternate'), 200)
+  assert.equal(await studio.post('follow thread', () => {}), 200)
+  assert.deepEqual(turnModels, ['alternate', undefined])
+})
