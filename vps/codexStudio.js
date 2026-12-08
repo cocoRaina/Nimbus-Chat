@@ -106,7 +106,7 @@ function quotaWindows(result) {
 
 const emptyState = () => ({ threadId: null, messages: [], running: false, unsafe: false, error: null })
 
-function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new AppServer({ home, cwd }) }) {
+function createStudio({ home, cwd, file, xiaoji = null, githubAvailable = false, createServer = () => new AppServer({ home, cwd }) }) {
   let server
   let initializing
   let boundServer
@@ -336,7 +336,10 @@ function createStudio({ home, cwd, file, xiaoji = null, createServer = () => new
           .map(({ text }) => text.slice(0, 3000))
         const peerContext = peerReplies.length
           ? '最近的小机回复，作为会议记录参考：\n' + JSON.stringify(peerReplies) + '\n\n' : ''
-        const result = await runTurn(peerContext + context + prompt, emit, () => { submitted = true }, model)
+        const patchFormat = githubAvailable
+          ? '\n\nStudio 输出格式：如果用户明确要求修改代码，请检查工作区，并在简短说明后用一个 diff 代码块提供完整 unified Git diff（包含 diff --git 文件头），供用户预览并确认创建草稿 PR。保持工作区只读。普通问答按原样回答。'
+          : ''
+        const result = await runTurn(peerContext + context + prompt + patchFormat, emit, () => { submitted = true }, model)
         if (result.text || result.tools.length) {
           messages.push({ id: randomUUID(), role: 'assistant', text: result.text, tools: result.tools })
         }
@@ -388,7 +391,7 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
   const enabled = owner && [home, cwd, file, command].every((value) => value && isAbsolute(value))
   const xiaoji = enabled ? createXiaoji(env) : null
   const github = enabled ? createGitHubDrafts(env) : null
-  const studio = enabled ? createStudio({ home, cwd, file, xiaoji, createServer: () => new AppServer({ home, cwd, command }) }) : null
+  const studio = enabled ? createStudio({ home, cwd, file, xiaoji, githubAvailable: Boolean(github), createServer: () => new AppServer({ home, cwd, command }) }) : null
 
   const patrol = enabled && env.NIMBUS_STUDIO_PATROL === 'true'
     ? createPatrol(join(dirname(file), 'studio-patrol.json')) : null

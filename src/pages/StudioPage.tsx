@@ -138,14 +138,12 @@ export default function StudioPage() {
   const inConversation = query.get('view') === 'chat'
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
-  const [showActions, setShowActions] = useState(false)
   const transcript = useRef<HTMLDivElement>(null)
   const followConversation = useRef(true)
   const participants: Participants = query.get('mode') === 'both' ? 'both' : 'codex'
   function openConversation(mode: Participants = participants, replace = false) {
     if (!inConversation) {
       followConversation.current = true
-      setShowActions(false)
     }
     setQuery({ view: 'chat', mode }, { replace })
   }
@@ -304,9 +302,9 @@ export default function StudioPage() {
     }
   }
 
-  const suggestedDiff = state?.messages.slice().reverse().find(({ role, speaker, text }) =>
-    role === 'assistant' && !speaker && /```diff\r?\n/.test(text))?.text.match(/```diff\r?\n([\s\S]*?)\r?\n```/)?.[1]
-
+  const busy = sending || Boolean(state?.running)
+  const requestChange = (signal: AbortSignal, resource: string, payload: object) =>
+    studioRequest(signal, undefined, resource, 'codex', payload)
   const recent = state?.messages.filter(({ role }) => role === 'user').at(-1)
 
   if (!inConversation) return (
@@ -363,13 +361,12 @@ export default function StudioPage() {
           {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
           <button className="studio-status-action" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
         </details>
+        {state?.githubAvailable && <StudioActions request={requestChange} busy={busy} />}
       </section>}
     </main>
   )
 
   const collaboration = participants === 'both'
-  const busy = sending || Boolean(state?.running)
-  const canAct = Boolean(state?.repairAvailable || state?.githubAvailable)
 
   return (
     <main className="studio-chat studio-thread">
@@ -383,23 +380,12 @@ export default function StudioPage() {
           <StudioAvatar />
           {collaboration && <StudioAvatar peer />}
         </div>
-        {canAct && <button type="button" className="studio-thread-more" aria-label="修复与改动"
-          aria-expanded={showActions} onClick={() => setShowActions((value) => !value)}>···</button>}
       </header>
 
       <div className="studio-transcript" ref={transcript} onScroll={(event) => {
         const log = event.currentTarget
         followConversation.current = log.scrollHeight - log.scrollTop - log.clientHeight < 56
       }}>
-        <div hidden={!showActions}><StudioActions
-          initiallyOpen
-          request={(signal, resource, payload) => studioRequest(signal, undefined, resource, 'codex', payload)}
-          instance={state?.instance}
-          repairAvailable={state?.repairAvailable}
-          githubAvailable={state?.githubAvailable}
-          busy={busy}
-          suggestedDiff={suggestedDiff}
-        /></div>
         {!hasVps ? <p className="studio-empty"><Link to="/settings/preferences?section=vps">设置 VPS 地址</Link></p>
           : !state && !error ? <p className="studio-empty" role="status">正在连接…</p> : null}
         {state && state.messages.length === 0 && !outgoing && !busy &&
@@ -408,22 +394,27 @@ export default function StudioPage() {
             <p>{collaboration ? '你想和小 G、小机一起排查什么？' : '想让小 G 帮你检查什么？'}</p>
           </div>}
 
-        {state?.messages.map(({ id, role, speaker, text, tools }) => <article className={`studio-turn studio-turn--${role}`} key={id}>
-          {role === 'assistant' && <div className="studio-speaker">
-            <StudioAvatar peer={speaker === 'xiaoji'} />
-            <strong>{speaker === 'xiaoji' ? '小机' : '小 G'}</strong>
-          </div>}
-          {text && (role === 'assistant' ? <StudioReply text={text} /> : <p className="studio-message studio-message--user">{text}</p>)}
-          {tools && <ToolRecords tools={tools} />}
-        </article>)}
+        {state?.messages.map(({ id, role, speaker, text, tools }) => {
+          const patchBlock = state.githubAvailable && role === 'assistant' && !speaker
+            ? text.match(/^```diff\r?\n(diff --git [\s\S]*?)\r?\n```[ \t]*$/m)
+            : null
+          const visibleText = patchBlock ? text.replace(patchBlock[0], '').trim() : text
+          return <article className={`studio-turn studio-turn--${role}`} key={id}>
+            {role === 'assistant' && <div className="studio-speaker">
+              <StudioAvatar peer={speaker === 'xiaoji'} />
+              <strong>{speaker === 'xiaoji' ? '小机' : '小 G'}</strong>
+            </div>}
+            {visibleText && (role === 'assistant' ? <StudioReply text={visibleText} /> : <p className="studio-message studio-message--user">{visibleText}</p>)}
+            {tools && <ToolRecords tools={tools} />}
+            {patchBlock && <StudioActions request={requestChange} busy={busy} suggestedDiff={patchBlock[1]} />}
+          </article>
+        })}
         {outgoing && <p className="studio-message studio-message--user">{outgoing}</p>}
         {(partial || tools.length > 0) && <article className="studio-turn studio-turn--assistant">
           <div className="studio-speaker"><StudioAvatar /><strong>小 G</strong></div>
           {partial && <StudioReply text={partial} />}
           <ToolRecords tools={tools} />
         </article>}
-        {suggestedDiff && state?.githubAvailable && !showActions && <button type="button" className="studio-review"
-          onClick={() => { setShowActions(true); if (transcript.current) transcript.current.scrollTop = 0 }}>查看改动</button>}
         {collaboration && state && !state.xiaojiAvailable && <p role="status">小机暂时不可用。</p>}
         {(error || state?.error) && <p role="status">{error || state?.error}</p>}
         {hasVps && error && !sending && <button className="ghost" type="button" onClick={() => {
