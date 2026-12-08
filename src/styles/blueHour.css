@@ -430,19 +430,32 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
 .studio-stat small { display: block; color: var(--blue-muted); font-size: 12px; }
 .studio-stat ul { margin-block: 6px; padding-inline-start: 16px; font-size: 14px; }
 .studio-stat p { margin-block: 8px; }
-.studio-stat button.ghost {
-  min-height: 34px;
-  margin-block-start: 5px;
-  padding: 4px 10px;
-  border: 1px solid var(--blue-border);
-  border-radius: 10px;
-  background: var(--blue-bg);
-  color: inherit;
+.studio-status-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  margin-block-start: 6px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blue-light);
+  color: var(--blue-ink);
   font: inherit;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
-.studio-stat button.ghost:disabled { opacity: .55; cursor: default; }
+.studio-status-action:focus-visible {
+  outline: 2px solid var(--blue-ink);
+  outline-offset: 2px;
+}
+.studio-status-action:active:not(:disabled) {
+  background: color-mix(in srgb, var(--blue-light) 82%, var(--blue-ink));
+}
+.studio-status-action:disabled { opacity: .55; cursor: default; }
 .studio-avatar {
   display: block;
   width: 36px;
@@ -652,4 +665,4 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
 .studio-maintenance dl { margin: 8px 0; }
 .studio-maintenance dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
 .studio-maintenance dd { margin: 0; }
-.studio-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.studio-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 6px 8px; }

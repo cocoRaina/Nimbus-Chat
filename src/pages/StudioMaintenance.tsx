@@ -44,7 +44,7 @@ export default function StudioMaintenance({ request }: {
 
   return <details className="studio-stat studio-maintenance">
     <summary><strong>VPS 维修</strong></summary>
-    <button className="ghost" type="button" disabled={busy} onClick={() => void run()}>检查服务与端口</button>
+    <button className="studio-status-action" type="button" disabled={busy} onClick={() => void run()}>检查服务与端口</button>
     {report && <>
       <dl>
         <div><dt>Nimbus API</dt><dd>{report.gateway ? '健康' : '无健康响应'}</dd></div>
@@ -55,12 +55,12 @@ export default function StudioMaintenance({ request }: {
       </dl>
       <small>检查于 {new Date(report.checkedAt).toLocaleTimeString()}</small>
       <div className="studio-maintenance-buttons">
-        {!report.gateway && <button className="ghost" type="button" disabled={busy} onClick={() => {
+        {!report.gateway && <button className="studio-status-action" type="button" disabled={busy} onClick={() => {
           if (window.confirm('尝试恢复 Nimbus API？若仍无健康响应，将通过 PM2 重启并复查。')) {
             void run('recover-nimbus')
           }
         }}>恢复 Nimbus API</button>}
-        {report.nginx && <button className="ghost" type="button" disabled={busy} onClick={() => {
+        {report.nginx && <button className="studio-status-action" type="button" disabled={busy} onClick={() => {
           if (window.confirm('检查 Nginx 配置并重载？配置检查通过后才会重载。')) void run('reload-nginx')
         }}>检查并重载 Nginx</button>}
       </div>

@@ -361,7 +361,7 @@ export default function StudioPage() {
             </li>)}
           </ul> : <p role="status">{quotaFailed ? '暂时无法读取额度。' : quota ? '当前账号未返回额度数据。' : '正在读取额度…'}</p>}
           {quota && <small>{quotaFailed ? '上次读取于' : '更新于'} {new Date(quota.checkedAt).toLocaleTimeString()}</small>}
-          <button className="ghost" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
+          <button className="studio-status-action" type="button" onClick={() => setQuotaRefresh((value) => value + 1)}>刷新额度</button>
         </details>
       </section>}
     </main>
