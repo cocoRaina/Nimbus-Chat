@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Link, useSearchParams } from 'react-router-dom'
 import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'
 import { getVpsUrl } from '../storage/vpsConfig'
+import studioWindow from '../assets/studio-window.webp'
 import studioG from '../assets/studio-g.webp'
 import studioXiaoji from '../assets/studio-xiaoji.webp'
 import ReactMarkdown from 'react-markdown'
@@ -315,6 +316,7 @@ export default function StudioPage() {
           <div className="studio-heading"><h1>Studio</h1><Link to="/console">Console <span aria-hidden="true">›</span></Link></div>
           <p className="studio-repo">Nimbus-Chat</p>
         </div>
+        <img className="studio-banner-image" src={studioWindow} alt="" />
       </header>
       <div className="studio-modes" aria-label="选择会话模式">
         <button type="button" onClick={() => openConversation('codex')}>

@@ -373,6 +373,14 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
 }
 .studio-home { padding-inline: clamp(16px, 4vw, 25px); }
 .studio-banner-content { padding-block: 12px 5px; }
+.studio-banner-image {
+  display: block;
+  width: 100%;
+  height: clamp(132px, 34vw, 220px);
+  border-radius: 19px;
+  object-fit: cover;
+  object-position: 68% center;
+}
 .studio-banner h1 {
   margin: 0;
   font: 650 clamp(34px, 8vw, 46px)/1.1 var(--font-serif, Georgia, serif);
@@ -422,6 +430,19 @@ html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio
 .studio-stat small { display: block; color: var(--blue-muted); font-size: 12px; }
 .studio-stat ul { margin-block: 6px; padding-inline-start: 16px; font-size: 14px; }
 .studio-stat p { margin-block: 8px; }
+.studio-stat button.ghost {
+  min-height: 34px;
+  margin-block-start: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--blue-border);
+  border-radius: 10px;
+  background: var(--blue-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.studio-stat button.ghost:disabled { opacity: .55; cursor: default; }
 .studio-avatar {
   display: block;
   width: 36px;
