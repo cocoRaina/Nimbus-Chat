@@ -310,6 +310,15 @@ const MessageRow = memo(function MessageRow({
           : []
       : [{ type: 'text' as const, text: message.content }]
   ).flatMap((seg) => (seg.type === 'text' ? splitStickerSegments(seg.text) : [seg]))
+  const attachments = message.meta?.attachments ?? []
+  const images = attachments.filter((attachment) => attachment.type === 'image')
+  const recordings = attachments.filter((attachment) => attachment.type === 'voice')
+  const isImageOnly = images.length > 0 && recordings.length === 0 &&
+    (!message.content.trim() || (message.role === 'user' && message.content.trim() === '（已附图）'))
+  const displaySegments = [
+    ...(images.length ? [{ type: 'images' as const, text: '' }] : []),
+    ...(isImageOnly ? [] : segments),
+  ]
   const isOut = message.role === 'user'
   // 只贴表情的 AI 回复（剥掉令牌后没正文、但确实带了 [react:…]）：整条彻底
   // 隐藏。emoji 已经贴到目标 user 气泡上了，这条不该再占任何空间——连它这轮
@@ -355,13 +364,15 @@ const MessageRow = memo(function MessageRow({
           </div>
         )
       })()}
-      {segments.map((seg, chunkIdx) => {
+      {displaySegments.map((seg, chunkIdx) => {
         const isFirst = chunkIdx === 0
+        const isImageRow = seg.type === 'images'
+        const hasRecordings = !isImageRow && chunkIdx === (images.length ? 1 : 0) && recordings.length > 0
         const chunk = seg.text
         return (
           <div
             key={`${message.id}-${chunkIdx}`}
-            className={`bubble ${segments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''}`}
+            className={`bubble ${displaySegments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''} ${isImageRow ? 'bubble-images' : ''}`}
             onPointerDown={(event) => onStartLongPress(event, message.id)}
             onPointerUp={onCancelLongPress}
             onPointerLeave={onCancelLongPress}
@@ -379,33 +390,21 @@ const MessageRow = memo(function MessageRow({
                 )}
               </span>
             )}
-            {isFirst && message.meta?.attachments && message.meta.attachments.length > 0 ? (
-              <div className="message-attachments">
-                {message.meta.attachments.map((att, attIdx) =>
-                  att.type === 'image' ? (
-                    <a
-                      key={`${message.id}-att-${attIdx}`}
-                      href={att.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="message-attachment-image"
-                    >
-                      <img src={att.url} alt="附件图片" loading="lazy" />
-                    </a>
-                  ) : att.type === 'voice' ? (
-                    <VoiceRecordBubble
-                      key={`${message.id}-att-${attIdx}`}
-                      url={att.url}
-                      duration={att.duration}
-                      transcription={att.transcription}
-                      emotion={att.emotion}
-                      waveform={att.waveform}
-                    />
-                  ) : null,
-                )}
-              </div>
-            ) : null}
-            {seg.type === 'sticker' ? (
+            {isImageRow && <div className="message-image-list">
+              {images.map((image, index) => (
+                <a key={index} href={image.url} target="_blank" rel="noopener noreferrer"
+                  className="message-attachment-image">
+                  <img src={image.url} alt="附件图片" loading="lazy" />
+                </a>
+              ))}
+            </div>}
+            {hasRecordings && <div className="message-attachments">
+              {recordings.map((recording, index) => (
+                <VoiceRecordBubble key={index} url={recording.url} duration={recording.duration}
+                  transcription={recording.transcription} emotion={recording.emotion} waveform={recording.waveform} />
+              ))}
+            </div>}
+            {isImageRow ? null : seg.type === 'sticker' ? (
               (() => {
                 const st = findSticker(chunk)
                 return st ? (
@@ -423,7 +422,7 @@ const MessageRow = memo(function MessageRow({
                   artifactsLive={message.meta?.streaming !== true}
                 />
               </div>
-            ) : message.meta?.attachments?.some(a => a.type === 'voice') ? null : (
+            ) : recordings.length > 0 ? null : (
               (() => {
                 // 引用回复：内容开头的 `> …` 块渲染成 Telegram 式引用卡片
                 // （左侧色条 + 淡底），下面才是正文，而不是裸露的 > 符号。

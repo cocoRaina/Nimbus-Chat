@@ -2213,3 +2213,20 @@
 @media (max-width: 560px) {
   .message .bubble:not(.is-sticker) { max-width: min(86%, calc(100% - var(--message-avatar-column))); }
 }
+
+
+.message .bubble.bubble-images {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.message-image-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message.out .message-image-list { justify-content: flex-end; }
+.message-image-list .message-attachment-image { max-width: min(100%, 240px); }
