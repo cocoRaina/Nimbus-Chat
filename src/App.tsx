@@ -6212,7 +6212,7 @@ TOOL_SEARCH_HANDOFF,
           </RequireAuth>
         } />
         <Route path="/studio" element={
-          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><StudioPage /></RequireAuth>
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><StudioPage enabledModels={enabledModels} /></RequireAuth>
         } />
         <Route path="/life" element={
           <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><LifePage /></RequireAuth>

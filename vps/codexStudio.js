@@ -313,7 +313,7 @@ function createStudio({ home, cwd, file, xiaoji = null, githubAvailable = false,
     }
   }
 
-  async function post(prompt, emit, report = null, participants = 'codex', model) {
+  async function post(prompt, emit, report = null, participants = 'codex', model, xiaojiModel) {
     if (queued || restartUntil > Date.now()) return 409
     queued = true
     let submitted = false
@@ -346,10 +346,13 @@ function createStudio({ home, cwd, file, xiaoji = null, githubAvailable = false,
         if (result.outcome !== 'completed') error = 'Codex 未完成这次回复。'
         if (participants === 'both') {
           try {
-            const text = await xiaoji(messages)
+            const text = await xiaoji(messages, xiaojiModel)
             messages.push({ id: randomUUID(), role: 'assistant', speaker: 'xiaoji', text })
           } catch {
-            error = error ? error + ' 小机也未能回复。' : '小机暂时未能回复。'
+            const peerError = xiaojiModel
+              ? '小机未能使用所选模型回复。请确认中转支持该模型，或切回默认模型。'
+              : '小机暂时未能回复。'
+            error = [error, peerError].filter(Boolean).join(' ')
           }
         }
         const next = {
@@ -459,6 +462,11 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
     const participants = req.body?.participants ?? 'codex'
     if (!['codex', 'both'].includes(participants)) return res.status(400).json({ error: '未知的参与者' })
     if (participants !== 'codex' && !xiaoji) return res.status(503).json({ error: '小机还没有接入工作台。' })
+    const xiaojiModel = req.body?.xiaojiModel
+    if (xiaojiModel !== undefined && (participants !== 'both' || typeof xiaojiModel !== 'string' ||
+      !xiaojiModel.trim() || xiaojiModel.length > 200 || /[\u0000-\u001f\u007f]/.test(xiaojiModel))) {
+      return res.status(400).json({ error: '小机模型参数无效。' })
+    }
     const model = req.body?.model
     if (model !== undefined) {
       if (typeof model !== 'string' || !model || model.length > 200) {
@@ -485,7 +493,7 @@ function mountCodexStudio(app, authenticate, env = process.env, restart = null) 
     }, 15_000)
     res.once('close', () => clearInterval(heartbeat))
     const report = await patrol?.latest().catch(() => null) ?? null
-    const code = await studio.post(prompt, emit, report, participants, model)
+    const code = await studio.post(prompt, emit, report, participants, model, xiaojiModel?.trim())
     clearInterval(heartbeat)
     if (res.destroyed) return
     if (code === 409) return res.status(code).json({ error: '上一次回复尚未确认，请先查看会话状态。' })

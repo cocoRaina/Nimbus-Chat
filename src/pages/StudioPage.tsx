@@ -133,11 +133,13 @@ function quotaLabel(duration: number | null, key: Quota['windows'][number]['key'
   return `${duration} 分钟限额`
 }
 
-export default function StudioPage() {
+export default function StudioPage({ enabledModels }: { enabledModels: string[] }) {
   const [query, setQuery] = useSearchParams()
   const inConversation = query.get('view') === 'chat'
   const [state, setState] = useState<StudioState | null>(null)
   const [draft, setDraft] = useState('')
+  const [chosenXiaojiModel, setChosenXiaojiModel] = useState('')
+  const xiaojiModel = enabledModels.includes(chosenXiaojiModel) ? chosenXiaojiModel : ''
   const transcript = useRef<HTMLDivElement>(null)
   const followConversation = useRef(true)
   const participants: Participants = query.get('mode') === 'both' ? 'both' : 'codex'
@@ -271,7 +273,12 @@ export default function StudioPage() {
     setPartial('')
     setTools([])
     try {
-      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', mode, { text, participants: mode, ...(!modelError && selectedModel ? { model: selectedModel.id } : {}) }), (update) => {
+      await readStudioEvents(await studioRequest(controller.signal, text, 'codex', mode, {
+        text,
+        participants: mode,
+        ...(!modelError && selectedModel ? { model: selectedModel.id } : {}),
+        ...(mode === 'both' && xiaojiModel ? { xiaojiModel } : {}),
+      }), (update) => {
         if (update.type === 'start') {
           accepted = true
           setDraft('')
@@ -398,7 +405,12 @@ export default function StudioPage() {
             <option value="">{models ? '跟随会话' : '读取模型…'}</option>
             {models?.map(({ id, label, isDefault }) => <option key={id} value={id}>{label}{isDefault ? '（默认）' : ''}</option>)}
           </select>}
-        {collaboration && <span className="studio-peer-model">小机 · 默认模型</span>}
+        {collaboration && <select id="studio-xiaoji-model" aria-label="小机模型"
+          value={xiaojiModel} disabled={busy || !state?.xiaojiAvailable}
+          onChange={(event) => setChosenXiaojiModel(event.target.value)}>
+          <option value="">小机 · 默认模型</option>
+          {[...new Set(enabledModels)].filter(Boolean).map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>}
       </div>}
       <div className="studio-transcript" ref={transcript} onScroll={(event) => {
         const log = event.currentTarget
