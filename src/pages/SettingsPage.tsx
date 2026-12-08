@@ -170,6 +170,9 @@ const SettingsPage = ({
   const [weatherSnap, setWeatherSnap] = useState<WeatherSnapshot | null>(() => peekCachedWeather())
   const [weatherRefreshing, setWeatherRefreshing] = useState(false)
   const [ttsDraft, setTtsDraft] = useState(() => getTtsConfig())
+  const [voiceModels, setVoiceModels] = useState<string[]>([])
+  const [voiceModelStatus, setVoiceModelStatus] = useState('')
+  const voiceModelRequest = useRef<AbortController | null>(null)
   const [ttsApiKeyVisible, setTtsApiKeyVisible] = useState(false)
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   // Diagnostic readback after Save: what the durable store actually holds.
@@ -189,10 +192,58 @@ const SettingsPage = ({
     saveCallConfig(patch)
   }, [])
   const patchTts = useCallback((patch: Partial<TtsConfig>) => {
+    if (patch.elApiKey !== undefined || patch.provider !== undefined) {
+      voiceModelRequest.current?.abort()
+      voiceModelRequest.current = null
+      setVoiceModels([])
+      setVoiceModelStatus('')
+    }
     setTtsDraft((d) => ({ ...d, ...patch }))
     saveTtsConfig(patch)
     setTtsStatus('saved')
   }, [])
+  useEffect(() => () => voiceModelRequest.current?.abort(), [])
+
+  async function refreshVoiceModels() {
+    if (voiceModelRequest.current) return
+    const key = ttsDraft.elApiKey.trim()
+    if (!key) {
+      setVoiceModelStatus('请先填写 ElevenLabs API Key。')
+      return
+    }
+    const controller = new AbortController()
+    voiceModelRequest.current = controller
+    const timeout = window.setTimeout(() => controller.abort(), 15_000)
+    setVoiceModelStatus('正在拉取模型…')
+    try {
+      const response = await fetch('https://api.elevenlabs.io/v1/models', {
+        headers: { 'xi-api-key': key },
+        signal: controller.signal,
+        redirect: 'error',
+      })
+      if (response.status === 401 || response.status === 403) throw new Error('请检查 API Key 和模型列表权限。')
+      if (!response.ok) throw new Error(`拉取失败（HTTP ${response.status}）。`)
+      const data: unknown = await response.json()
+      if (!Array.isArray(data)) throw new Error('供应商返回的模型列表格式有误。')
+      const ids = data.flatMap((model) =>
+        typeof model?.model_id === 'string' && model.model_id.trim() && model.can_do_text_to_speech === true
+          ? [model.model_id] : [],
+      )
+      if (voiceModelRequest.current !== controller || controller.signal.aborted) return
+      const models = [...new Set(ids)]
+      setVoiceModels(models)
+      setVoiceModelStatus(models.length ? `已拉取 ${models.length} 个语音模型。` : '供应商未返回可用的语音模型。')
+    } catch (error) {
+      if (voiceModelRequest.current !== controller) return
+      setVoiceModelStatus(controller.signal.aborted ? '拉取超时，请重试。'
+        : error instanceof TypeError ? '无法连接 ElevenLabs，请检查网络后重试。'
+          : error instanceof Error ? error.message : '拉取失败，请重试。')
+    } finally {
+      window.clearTimeout(timeout)
+      if (voiceModelRequest.current === controller) voiceModelRequest.current = null
+    }
+  }
+
   // On native, the WebView's localStorage may have dropped a recent write; pull
   // the durable Preferences copy back into the sync mirror, then refresh the
   // draft so re-opening this page shows what was actually saved.
@@ -1480,7 +1531,7 @@ const SettingsPage = ({
                 <label htmlFor="tts-el-model">模型</label>
                 <select id="tts-el-model" value={ttsDraft.elModel}
                   onChange={(e) => patchTts({ elModel: e.target.value })}>
-                  {(EL_MODELS.includes(ttsDraft.elModel) ? EL_MODELS : [ttsDraft.elModel, ...EL_MODELS]).map((m) => (
+                  {[...new Set([ttsDraft.elModel, ...(voiceModels.length ? voiceModels : EL_MODELS)])].map((m) => (
                     <option key={m} value={m}>
                       {
                         m === 'eleven_v3'
@@ -1494,6 +1545,11 @@ const SettingsPage = ({
                     </option>
                   ))}
                 </select>
+                <div className="system-prompt-actions">
+                  <button type="button" className="studio-status-action" disabled={voiceModelStatus === '正在拉取模型…'}
+                    onClick={() => void refreshVoiceModels()}>拉取模型</button>
+                  <span className="settings-hint" role="status">{voiceModelStatus}</span>
+                </div>
                 <label htmlFor="tts-el-stability">情绪稳定度（{ttsDraft.elStability}）</label>
                 <select id="tts-el-stability" value={String(ttsDraft.elStability)}
                   onChange={(e) => patchTts({ elStability: Number(e.target.value) })}>
@@ -1528,20 +1584,13 @@ const SettingsPage = ({
                   placeholder={DEFAULT_TTS_BASE} />
                 <span className="settings-hint">国际版 {DEFAULT_TTS_BASE}；国内账号用 https://api.minimaxi.com</span>
                 <label htmlFor="tts-model">模型</label>
-                <select id="tts-model" value={ttsDraft.model}
-                  onChange={(e) => patchTts({ model: e.target.value })}>
-                  {(TTS_MODELS.includes(ttsDraft.model) ? TTS_MODELS : [ttsDraft.model, ...TTS_MODELS]).map((m) => (
-                    <option key={m} value={m}>
-                      {
-                        m === 'speech-2.8-turbo'
-                          ? `${m}（快·便宜，推荐）`
-                          : m === 'speech-2.8-hd'
-                            ? `${m}（高质量·贵）`
-                            : m
-                      }
-                    </option>
-                  ))}
-                </select>
+                <input id="tts-model" list="tts-model-options" value={ttsDraft.model}
+                  onChange={(e) => patchTts({ model: e.target.value })}
+                  onBlur={(e) => patchTts({ model: e.target.value.trim() })} />
+                <datalist id="tts-model-options">
+                  {TTS_MODELS.map((model) => <option key={model} value={model} />)}
+                </datalist>
+                <span className="settings-hint">可输入 MiniMax 文档中的语音模型 ID。</span>
               </>
             )}
 

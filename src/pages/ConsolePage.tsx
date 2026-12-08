@@ -151,6 +151,7 @@ export default function ConsolePage() {
   const [showHistory, setShowHistory] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [showClearDialog, setShowClearDialog] = useState(false)
+  const [showRestartDialog, setShowRestartDialog] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [restartMsg, setRestartMsg] = useState('')
   const [loading, setLoading] = useState(true)
@@ -271,16 +272,22 @@ export default function ConsolePage() {
   }
 
   const restartService = async () => {
-    if (!window.confirm('重启后端服务 (pm2 restart)？连接会短暂中断，几秒后自动恢复。')) return
+    if (restarting) return
+    setShowRestartDialog(false)
     setRestarting(true)
     setRestartMsg('')
     try {
       const res = await vfetch('/api/service/restart', { method: 'POST', body: JSON.stringify({}) })
       const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setRestartMsg(data.error || `重启请求失败（HTTP ${res.status}）。`)
+        setRestarting(false)
+        return
+      }
       setRestartMsg(data.message || '重启指令已发送')
     } catch {
       // The service is being replaced mid-request — a dropped connection is expected.
-      setRestartMsg('重启指令已发送，服务恢复中…')
+      setRestartMsg('连接已中断，正在重新检查服务状态…')
     }
     // Give pm2 a few seconds, then refresh to confirm the service is back.
     setTimeout(() => { setRestarting(false); fetchAll() }, 6000)
@@ -493,15 +500,14 @@ export default function ConsolePage() {
               <button
                 type="button"
                 className="console-restart-btn"
-                onClick={restartService}
+                onClick={() => setShowRestartDialog(true)}
                 disabled={restarting}
-                title="重启后端服务 (pm2 restart)"
               >
-                {restarting ? '重启中…' : '↻ 重启服务'}
+                {restarting ? '重启中…' : '重启服务'}
               </button>
             </div>
           )}
-          {restartMsg && <div className="console-restart-msg">{restartMsg}</div>}
+          {restartMsg && <div className="console-restart-msg" role="status">{restartMsg}</div>}
 
           {/* Section header */}
           <div className="console-section-header">
@@ -821,6 +827,16 @@ export default function ConsolePage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={showRestartDialog}
+        className="console-restart-dialog"
+        title="重启 Nimbus 服务？"
+        description="重启期间，正在进行的请求可能会中断。稍后可以在 Console 查看服务状态。"
+        confirmLabel="确认重启"
+        onConfirm={() => void restartService()}
+        onCancel={() => setShowRestartDialog(false)}
+      />
 
       <ConfirmDialog
         open={showClearDialog}

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import './ConfirmDialog.css'
 
@@ -6,6 +6,7 @@ export type ConfirmDialogProps = {
   open: boolean
   title: string
   description?: string
+  className?: string
   children?: ReactNode
   confirmLabel?: string
   cancelLabel?: string
@@ -22,6 +23,7 @@ const ConfirmDialog = ({
   open,
   title,
   description,
+  className,
   children,
   confirmLabel = '确认',
   cancelLabel = '取消',
@@ -33,6 +35,8 @@ const ConfirmDialog = ({
   onCancel,
   onNeutral,
 }: ConfirmDialogProps) => {
+  const titleId = useId()
+  const descriptionId = useId()
   useEffect(() => {
     if (!open) return
     const close = (event: Event) => {
@@ -49,10 +53,11 @@ const ConfirmDialog = ({
   }
 
   const dialog = (
-    <div className="confirm-backdrop" role="dialog" aria-modal="true">
+    <div className={className ? `confirm-backdrop ${className}` : "confirm-backdrop"}
+      role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}>
       <div className="confirm-dialog">
-        <h2>{title}</h2>
-        {description ? <p>{description}</p> : null}
+        <h2 id={titleId}>{title}</h2>
+        {description ? <p id={descriptionId}>{description}</p> : null}
         {children}
         <div className="confirm-actions">
           {cancelLabel ? (

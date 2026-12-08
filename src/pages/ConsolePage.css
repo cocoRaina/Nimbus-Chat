@@ -782,24 +782,49 @@
 
 /* ── Service restart control ─────────────────────────────────── */
 .console-restart-btn {
-  border: 1px solid var(--hairline, rgba(88,104,120,0.16));
-  background: var(--ab-surface, rgba(255,255,255,0.6));
-  color: var(--ab-strong-2, #6890BE);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blue-light, #e0eaf6);
+  color: var(--blue-ink, #405b7e);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
+}
+.console-restart-btn:disabled { opacity: .55; cursor: default; }
+.console-restart-msg {
+  font-size: 13px;
+  color: var(--blue-ink, #405b7e);
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  background: var(--blue-bg, #f5f8fc);
+  border-radius: 12px;
+}
+.console-restart-dialog.confirm-backdrop { background: rgba(42, 61, 82, .28); }
+.console-restart-dialog .confirm-dialog {
+  box-sizing: border-box;
+  border-radius: 24px;
+  background: var(--blue-card, #f5f8fc);
+  box-shadow: 0 12px 36px rgba(64, 91, 126, .16);
+}
+.console-restart-dialog .confirm-dialog :is(h2, p) {
+  color: var(--blue-ink, #405b7e);
   font-family: inherit;
 }
-.console-restart-btn:disabled { opacity: 0.55; cursor: default; }
-.console-restart-msg {
-  font-size: 0.78rem;
-  color: var(--ab-text-secondary, #5c5775);
-  margin: -4px 0 12px;
-  padding: 6px 10px;
-  background: rgba(108, 92, 231, 0.08);
-  border-radius: 8px;
+.console-restart-dialog .confirm-dialog p { line-height: 1.6; }
+.console-restart-dialog .confirm-actions button { flex: 1; min-height: 44px; }
+.console-restart-dialog .confirm-actions .primary {
+  background: var(--blue-light, #e0eaf6);
+  color: var(--blue-ink, #405b7e);
+  box-shadow: none;
+}
+.console-restart-dialog .confirm-actions .secondary {
+  background: transparent;
+  color: var(--blue-ink, #405b7e);
+  border: 1px solid var(--blue-border, #c6d8ee);
 }
 
 /* ── Approval history (collapsible) ──────────────────────────── */
