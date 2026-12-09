@@ -54,7 +54,6 @@ import {
 } from '../storage/autonomousWake'
 const TTS_MODELS = ['speech-2.8-turbo', 'speech-2.8-hd']
 type VoiceModel = { id: string; name: string }
-const EL_MODELS = ['eleven_v3', 'eleven_multilingual_v2', 'eleven_turbo_v2_5']
 import {
   DEFAULT_SNACK_SYSTEM_OVERLAY,
   DEFAULT_SYZYGY_POST_PROMPT,
@@ -1580,8 +1579,7 @@ const SettingsPage = ({
               {voiceModelStatus && <p className="catalog-status" role="status">{voiceModelStatus}</p>}
               {ttsDraft.provider === 'minimax' && <p className="settings-hint">可从内置列表选择，也可以输入 MiniMax 文档中的模型 ID。</p>}
               <ul className="catalog-results">
-                {(ttsDraft.provider === 'elevenlabs' && voiceModels.length ? voiceModels
-                  : (ttsDraft.provider === 'elevenlabs' ? EL_MODELS : TTS_MODELS).map((id) => ({ id, name: id })))
+                {(ttsDraft.provider === 'elevenlabs' ? voiceModels : TTS_MODELS.map((id) => ({ id, name: id })))
                   .filter(({ id, name }) => `${name} ${id}`.toLowerCase().includes(voiceModelSearch.trim().toLowerCase()))
                   .map(({ id, name }) => {
                     const eleven = ttsDraft.provider === 'elevenlabs'
