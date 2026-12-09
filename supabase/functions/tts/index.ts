@@ -38,7 +38,7 @@ Deno.serve(async (req: Request) => {
   }
 
   let p: {
-    provider?: string
+    provider?: string; action?: string
     text?: string; voice_id?: string; api_key?: string; group_id?: string
     base_url?: string; model?: string; speed?: number; stability?: number
   }
@@ -48,6 +48,29 @@ Deno.serve(async (req: Request) => {
   const apiKey = (p.api_key ?? '').toString().trim()
   const voiceId = (p.voice_id ?? '').toString().trim()
   const provider = (p.provider ?? 'minimax').toString().trim()
+  if (p.action === 'models') {
+    if (provider !== 'elevenlabs' || !apiKey) return json({ error: '请填写 ElevenLabs API Key。' })
+    try {
+      const response = await fetch('https://api.elevenlabs.io/v1/models', {
+        headers: { 'xi-api-key': apiKey },
+        redirect: 'error',
+        signal: AbortSignal.timeout(12_000),
+      })
+      if (response.status === 401 || response.status === 403) {
+        return json({ error: 'ElevenLabs 拒绝了请求，请检查 API Key 和模型读取权限。' })
+      }
+      if (!response.ok) return json({ error: `ElevenLabs 暂无法读取模型（HTTP ${response.status}）。` })
+      const items = await response.json()
+      if (!Array.isArray(items)) return json({ error: 'ElevenLabs 返回的模型列表格式有误。' })
+      const models = items.flatMap((item) =>
+        typeof item?.model_id === 'string' && item.model_id.trim() && item.can_do_text_to_speech === true
+          ? [{ id: item.model_id, name: typeof item.name === 'string' ? item.name : item.model_id }]
+          : [])
+      return json({ models })
+    } catch {
+      return json({ error: '服务器连接 ElevenLabs 失败，请稍后重试。' })
+    }
+  }
   if (!text) return json({ error: 'text required' }, 400)
   if (!apiKey || !voiceId) return json({ error: 'api_key and voice_id required' }, 400)
 

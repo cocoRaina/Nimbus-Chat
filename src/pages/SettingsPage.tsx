@@ -53,6 +53,7 @@ import {
   type WakeProvider,
 } from '../storage/autonomousWake'
 const TTS_MODELS = ['speech-2.8-turbo', 'speech-2.8-hd']
+type VoiceModel = { id: string; name: string }
 const EL_MODELS = ['eleven_v3', 'eleven_multilingual_v2', 'eleven_turbo_v2_5']
 import {
   DEFAULT_SNACK_SYSTEM_OVERLAY,
@@ -170,7 +171,8 @@ const SettingsPage = ({
   const [weatherSnap, setWeatherSnap] = useState<WeatherSnapshot | null>(() => peekCachedWeather())
   const [weatherRefreshing, setWeatherRefreshing] = useState(false)
   const [ttsDraft, setTtsDraft] = useState(() => getTtsConfig())
-  const [voiceModels, setVoiceModels] = useState<string[]>([])
+  const [voiceModels, setVoiceModels] = useState<VoiceModel[]>([])
+  const [voiceModelSearch, setVoiceModelSearch] = useState('')
   const [voiceModelStatus, setVoiceModelStatus] = useState('')
   const voiceModelRequest = useRef<AbortController | null>(null)
   const [ttsApiKeyVisible, setTtsApiKeyVisible] = useState(false)
@@ -196,6 +198,7 @@ const SettingsPage = ({
       voiceModelRequest.current?.abort()
       voiceModelRequest.current = null
       setVoiceModels([])
+      if (patch.provider !== undefined) setVoiceModelSearch('')
       setVoiceModelStatus('')
     }
     setTtsDraft((d) => ({ ...d, ...patch }))
@@ -216,21 +219,18 @@ const SettingsPage = ({
     const timeout = window.setTimeout(() => controller.abort(), 15_000)
     setVoiceModelStatus('正在拉取模型…')
     try {
-      const response = await fetch('https://api.elevenlabs.io/v1/models', {
-        headers: { 'xi-api-key': key },
+      if (!supabase) throw new Error('请先配置 Supabase。')
+      const { data, error } = await supabase.functions.invoke<{ models?: VoiceModel[]; error?: string }>('tts', {
+        body: { action: 'models', provider: 'elevenlabs', api_key: key },
         signal: controller.signal,
-        redirect: 'error',
       })
-      if (response.status === 401 || response.status === 403) throw new Error('请检查 API Key 和模型列表权限。')
-      if (!response.ok) throw new Error(`拉取失败（HTTP ${response.status}）。`)
-      const data: unknown = await response.json()
-      if (!Array.isArray(data)) throw new Error('供应商返回的模型列表格式有误。')
-      const ids = data.flatMap((model) =>
-        typeof model?.model_id === 'string' && model.model_id.trim() && model.can_do_text_to_speech === true
-          ? [model.model_id] : [],
-      )
-      if (voiceModelRequest.current !== controller || controller.signal.aborted) return
-      const models = [...new Set(ids)]
+      if (data?.error) throw new Error(data.error)
+      if (error || !Array.isArray(data?.models)) {
+        throw new Error('暂时无法读取模型列表。请确认语音服务已更新，或手动输入模型 ID。')
+      }
+      if (voiceModelRequest.current !== controller) return
+      if (controller.signal.aborted) throw new Error('拉取超时')
+      const models = [...new Map(data.models.map((model) => [model.id, model])).values()]
       setVoiceModels(models)
       setVoiceModelStatus(models.length ? `已拉取 ${models.length} 个语音模型。` : '供应商未返回可用的语音模型。')
     } catch (error) {
@@ -1528,28 +1528,6 @@ const SettingsPage = ({
                     {ttsApiKeyVisible ? '隐藏' : '显示'}
                   </button>
                 </div>
-                <label htmlFor="tts-el-model">模型</label>
-                <select id="tts-el-model" value={ttsDraft.elModel}
-                  onChange={(e) => patchTts({ elModel: e.target.value })}>
-                  {[...new Set([ttsDraft.elModel, ...(voiceModels.length ? voiceModels : EL_MODELS)])].map((m) => (
-                    <option key={m} value={m}>
-                      {
-                        m === 'eleven_v3'
-                          ? `${m}（最有感情·支持 [laughs] 等语气，推荐）`
-                          : m === 'eleven_multilingual_v2'
-                            ? `${m}（稳定·省积分）`
-                            : m === 'eleven_turbo_v2_5'
-                              ? `${m}（最快最省）`
-                              : m
-                      }
-                    </option>
-                  ))}
-                </select>
-                <div className="system-prompt-actions">
-                  <button type="button" className="studio-status-action" disabled={voiceModelStatus === '正在拉取模型…'}
-                    onClick={() => void refreshVoiceModels()}>拉取模型</button>
-                  <span className="settings-hint" role="status">{voiceModelStatus}</span>
-                </div>
                 <label htmlFor="tts-el-stability">情绪稳定度（{ttsDraft.elStability}）</label>
                 <select id="tts-el-stability" value={String(ttsDraft.elStability)}
                   onChange={(e) => patchTts({ elStability: Number(e.target.value) })}>
@@ -1583,16 +1561,49 @@ const SettingsPage = ({
                   onChange={(e) => patchTts({ baseUrl: e.target.value })}
                   placeholder={DEFAULT_TTS_BASE} />
                 <span className="settings-hint">国际版 {DEFAULT_TTS_BASE}；国内账号用 https://api.minimaxi.com</span>
-                <label htmlFor="tts-model">模型</label>
-                <input id="tts-model" list="tts-model-options" value={ttsDraft.model}
-                  onChange={(e) => patchTts({ model: e.target.value })}
-                  onBlur={(e) => patchTts({ model: e.target.value.trim() })} />
-                <datalist id="tts-model-options">
-                  {TTS_MODELS.map((model) => <option key={model} value={model} />)}
-                </datalist>
-                <span className="settings-hint">可输入 MiniMax 文档中的语音模型 ID。</span>
               </>
             )}
+
+            <section className="voice-model-library" aria-labelledby="voice-model-library-title">
+              <div className="section-title nested-prompt-title">
+                <h2 id="voice-model-library-title" className="ui-title">语音模型库</h2>
+                <p>当前模型：{ttsDraft.provider === 'elevenlabs' ? ttsDraft.elModel : ttsDraft.model}</p>
+              </div>
+              <div className="model-select-row">
+                <input className="search-input" type="search" aria-label="搜索语音模型"
+                  placeholder="搜索模型名称或输入模型 ID" value={voiceModelSearch}
+                  onChange={(event) => setVoiceModelSearch(event.target.value)} />
+                {ttsDraft.provider === 'elevenlabs' && <button type="button" className="ghost small"
+                  disabled={voiceModelStatus === '正在拉取模型…'}
+                  onClick={() => void refreshVoiceModels()}>刷新模型</button>}
+              </div>
+              {voiceModelStatus && <p className="catalog-status" role="status">{voiceModelStatus}</p>}
+              {ttsDraft.provider === 'minimax' && <p className="settings-hint">可从内置列表选择，也可以输入 MiniMax 文档中的模型 ID。</p>}
+              <ul className="catalog-results">
+                {(ttsDraft.provider === 'elevenlabs' && voiceModels.length ? voiceModels
+                  : (ttsDraft.provider === 'elevenlabs' ? EL_MODELS : TTS_MODELS).map((id) => ({ id, name: id })))
+                  .filter(({ id, name }) => `${name} ${id}`.toLowerCase().includes(voiceModelSearch.trim().toLowerCase()))
+                  .map(({ id, name }) => {
+                    const eleven = ttsDraft.provider === 'elevenlabs'
+                    const selected = id === (eleven ? ttsDraft.elModel : ttsDraft.model)
+                    return <li key={id} className="catalog-result-item">
+                      <div className="catalog-result-info">
+                        <strong>{name}</strong>
+                        {name !== id && <span className="model-id">{id}</span>}
+                      </div>
+                      <button type="button" className="ghost small" disabled={selected}
+                        onClick={() => patchTts(eleven ? { elModel: id } : { model: id })}>
+                        {selected ? '使用中' : '使用'}
+                      </button>
+                    </li>
+                  })}
+              </ul>
+              {voiceModelSearch.trim() && <button type="button" className="ghost small" onClick={() => {
+                const id = voiceModelSearch.trim()
+                patchTts(ttsDraft.provider === 'elevenlabs' ? { elModel: id } : { model: id })
+                setVoiceModelSearch('')
+              }}>使用手动输入的 ID</button>}
+            </section>
 
             <div className="system-prompt-actions">
               <button type="button" className="primary"

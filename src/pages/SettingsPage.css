@@ -573,3 +573,25 @@
   .settings-form :is(.field-group, .model-select-card, .compression-fields) { min-width: 0; }
   .settings-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
 }
+
+.voice-model-library {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-block: 8px;
+}
+
+.voice-model-library .catalog-result-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.voice-model-library .catalog-result-info {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.voice-model-library button { flex-shrink: 0; }
+.voice-model-library .search-input { flex: 1; min-width: 0; }
