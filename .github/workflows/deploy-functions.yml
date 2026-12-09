@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'supabase/functions/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/deploy-functions.yml'
 
 jobs:
   deploy:
@@ -13,13 +15,55 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select changed functions
+        id: functions
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --no-renames --name-only "$BEFORE" "$AFTER" -- supabase/functions supabase/config.toml)"
+          declare -A selected=()
+          shared_changed=false
+          while IFS= read -r path; do
+            case "$path" in
+              supabase/config.toml|supabase/functions/_shared/*)
+                shared_changed=true ;;
+              supabase/functions/*/*)
+                name="${path#supabase/functions/}"
+                selected["${name%%/*}"]=1 ;;
+            esac
+          done <<< "$changed"
+          names=()
+          for entrypoint in supabase/functions/*/index.ts; do
+            [[ -f "$entrypoint" ]] || continue
+            name="${entrypoint#supabase/functions/}"
+            name="${name%/index.ts}"
+            if [[ "$shared_changed" == true || -n "${selected[$name]:-}" ]]; then
+              names+=("$name")
+            fi
+          done
+          echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Supabase CLI
+        if: steps.functions.outputs.names != ''
         uses: supabase/setup-cli@v1
         with:
           version: latest
 
       - name: Deploy functions
-        run: supabase functions deploy --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
+        if: steps.functions.outputs.names != ''
+        shell: bash
         env:
+          FUNCTION_NAMES: ${{ steps.functions.outputs.names }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          read -r -a names <<< "$FUNCTION_NAMES"
+          for name in "${names[@]}"; do
+            supabase functions deploy "$name" --remote="$SUPABASE_PROJECT_REF" --yes
+          done
