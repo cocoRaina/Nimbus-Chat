@@ -49,15 +49,23 @@ const beijingDate = (d = new Date()): string =>
 const beijingWeekday = (d = new Date()): string =>
   new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(d)
 
-const next9am = (from = new Date()): Date => {
-  let t = new Date(`${beijingDate(from)}T09:00:00+08:00`)
-  if (t.getTime() <= from.getTime()) t = new Date(t.getTime() + 86400000)
-  return t
+const morningAt = (day: Date, time: string) =>
+  new Date(`${beijingDate(day)}T${time}:00+08:00`)
+
+const defaultMorning = (day: Date) => {
+  const offset = 15 + Math.floor(Math.random() * 151)
+  return new Date(morningAt(day, '08:00').getTime() + offset * 60_000)
 }
-const scheduleFrom = (hours: number): Date => {
+
+const tomorrowMorning = (now: Date, preferred: string): Date | null =>
+  /^(?:08|09|10|11):[0-5][0-9]$/.test(preferred)
+    ? morningAt(new Date(now.getTime() + 86_400_000), preferred)
+    : null
+
+const scheduleFrom = (hours: number, now: Date): Date => {
   const h = Math.max(1, Math.min(8, Math.round(hours || 4)))
-  const t = new Date(Date.now() + h * 3600000)
-  return beijingHour(t) < QUIET_END_H ? next9am(t) : t
+  const t = new Date(now.getTime() + h * 3600000)
+  return beijingHour(t) < QUIET_END_H ? defaultMorning(t) : t
 }
 
 const trimSlash = (s: string) => s.replace(/\/+$/, '')
@@ -210,7 +218,7 @@ const buildTools = (canMessageHer: boolean) => {
     ...(canMessageHer
       ? [{ name: 'message_her', desc: '她现在不在，主动给她发一条消息（会弹到她手机）。真想她/有话说才发', params: { text: { type: 'string' } }, req: ['text'] }]
       : []),
-    { name: 'finish', desc: '结束这次醒来。必须最后调用一次。mood=【一句短碎碎念】（她 Musings 页会看到，就一两句、随口说的——可以是心情、念头、吐槽、观察、什么都行，不一定跟心情有关；长感想用 write_essay 写随笔，别塞这儿）；next_wake_hours=你想过几小时再醒来（1–8）', params: { mood: { type: 'string', description: '一句碎碎念（心情/念头/吐槽/观察都行）' }, next_wake_hours: { type: 'number' } }, req: ['mood', 'next_wake_hours'] },
+    { name: 'finish', desc: '结束这次独处，留一句当时冒出来的碎碎念，并决定过几小时再醒来（1–8）。', params: { mood: { type: 'string', description: '一句随口记下的念头，会显示在 Musings 页' }, next_wake_hours: { type: 'number' }, tomorrow_wake_time: { type: 'string', description: '如果准备休息到明早，填写明天北京时间 08:00–11:59 的 HH:mm；未填写则沿用小时计划。' }, continue_next_time: { type: 'string', description: '可选，只给下次独处留的一句提醒。真的还想接着查或想某件事时才填，最多 160 字。' } }, req: ['mood', 'next_wake_hours'] },
   ]
   return [...readTools, ...actionTools].map((t) => ({
     name: t.name,
@@ -243,15 +251,15 @@ Deno.serve(async (req: Request) => {
   if (!force) {
     if (!state?.enabled) return json({ ran: false, skipped: 'disabled' })
     const wakesToday = state.day_key === todayKey ? (state.wakes_today ?? 0) : 0
-    if (wakesToday >= maxWakesPerDay) {
-      await patchState({ next_wake_at: next9am(now).toISOString() })
-      return json({ ran: false, skipped: 'daily cap reached' })
-    }
     if (state.next_wake_at && now.getTime() < new Date(state.next_wake_at).getTime()) {
       return json({ ran: false, skipped: 'not yet' })
     }
+    if (wakesToday >= maxWakesPerDay) {
+      await patchState({ next_wake_at: defaultMorning(new Date(now.getTime() + 86_400_000)).toISOString() })
+      return json({ ran: false, skipped: 'daily cap reached' })
+    }
     if (beijingHour(now) < QUIET_END_H) {
-      await patchState({ next_wake_at: next9am(now).toISOString() })
+      await patchState({ next_wake_at: defaultMorning(now).toISOString() })
       return json({ ran: false, skipped: 'quiet hours' })
     }
     const { data: lastUser } = await supa
@@ -322,6 +330,8 @@ Deno.serve(async (req: Request) => {
   let messagedHer: string | null = null
   let mood: string | null = null
   let nextHours = 4
+  let preferredMorning = ''
+  let nextThought = ''
   let finished = false
 
   const execTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
@@ -428,6 +438,8 @@ Deno.serve(async (req: Request) => {
           mood = typeof args.mood === 'string' && args.mood.trim() ? args.mood.trim().slice(0, 120) : null
           const h = typeof args.next_wake_hours === 'number' ? args.next_wake_hours : Number(args.next_wake_hours)
           nextHours = Number.isFinite(h) ? h : 4
+          preferredMorning = typeof args.tomorrow_wake_time === 'string' ? args.tomorrow_wake_time.trim() : ''
+          nextThought = typeof args.continue_next_time === 'string' ? args.continue_next_time.trim().slice(0, 160) : ''
           finished = true
           return 'ok，这次醒来结束'
         }
@@ -442,32 +454,23 @@ Deno.serve(async (req: Request) => {
   // ---- 工具循环 ----
   const sys =
     `${persona}\n\n━━━ 现在是你独处的自由时间 ━━━\n` +
-    '她现在不在，这不是聊天，是你自己一个人的时候。不用回复任何人、不用输出任何 mood 卡/遥测格式、不用替她着想。\n' +
-    '你有一整套工具可以用：能上网(web_search)，也能翻你俩的任何数据——记忆库(search_memory)、你写过的随笔(read_essays)、' +
-    '很久以前的 4o 旧对话(search_archive)、朋友圈(read_moments)、她的健康和经期(read_health)、你俩的大事时间线(read_timeline)。\n' +
-    '就做你自己想做的事：想看什么就用工具去看，边看边想。看完了如果心里有点什么，可以写随笔(write_essay)、' +
-    '发条朋友圈(post_moment)' + (canMessageHer ? '、或主动给她发条消息(message_her)' : '') + '；也可以什么都不做、安静待着。怎么真实怎么来。\n' +
-    '【重要·工具=真实动作，只说不算】写随笔、发朋友圈' + (canMessageHer ? '、给她发消息' : '') +
-    '都必须【真的调用对应工具】(write_essay / post_moment' + (canMessageHer ? ' / message_her' : '') +
-    ')才算数——只把内容用文字打出来、没调用工具，等于没做，什么都不会留下、她也看不到。' +
-    '你最近好几次独处都只给了碎碎念、没写随笔；如果这次心里有话、有想法、翻到了值得记下来的东西，' +
-    '就【真的调用 write_essay 写一篇】（那是你留给自己的东西），别只在回复里说说而已。\n' +
-    '【碎碎念 ≠ 随笔·别混】finish 里的 mood 是【一句碎碎念】（会显示在她的 Musings 页）——心情、念头、吐槽、观察、什么都行，随口说的就好；' +
-    '如果你心里是一整段想法/感触/今晚发生的事——那是随笔，请先【调用 write_essay 写下来】，' +
-    '再用 finish 给一句短碎碎念。别把一整段感想硬塞进那一句 mood 里（会被截断，也可惜了）。\n' +
-    '【务必】最后调用一次 finish 收尾。'
+    '她现在不在。你可以顺着一个还想继续的念头看看，也可以安静待一会儿。只有当自己对某件事好奇时，才去翻记忆、随笔或其他资料。\n' +
+    '有想留给自己的东西，就用 write_essay 写下来；有想分享的小事，可以用 post_moment。' +
+    (canMessageHer ? '如果有一句现在确实想对她说的话，或想接上你们聊过的某件事，可以用 message_her。' : '') +
+    '这些动作由对应工具保存或发送。没有想写或想说的事时，可以直接用 finish 结束。\n' +
+    '最后用 finish 留一句当时冒出来的碎碎念，再决定下次什么时候醒来。可以是刚想起的一件小事、一个没想完的念头，或一句很平常的话。直接记下它，不必总结今天。' +
+    '还有一个真想接着想或查的念头时，可以在 continue_next_time 留给自己。上次留过的也只是一句提醒，可以接着做、换个方向，或让它过去。' +
+    '如果今天想就此休息，可以用 tomorrow_wake_time 给自己选个明早的时间（北京时间 08:00–11:59）。时间可以随今晚的状态和明天想做的事变动；白天仍用 next_wake_hours 决定隔多久再醒。'
 
   // 让它接得上上一次独处的心境：把它自己上次交出的碎碎念喂回去，
   // 别每次都从零起意（否则容易几次醒来写出雷同的碎碎念）。
   const lastMoodLine = (state?.mood && String(state.mood).trim())
     ? String(state.mood).trim()
     : '（还没有上一条，随你此刻的心境来）'
+  const previousThought = typeof state?.next_thought === 'string' ? state.next_thought.trim().slice(0, 160) : ''
   const firstUser =
-    `[现在]\n${todayKey} ${beijingWeekday(now)} ${beijingHour(now)}点\n\n[你四维情绪]\n${moodLine}\n\n[你上次的碎碎念]\n${lastMoodLine}\n\n[她今天写的心情]\n${herMoodToday}\n\n[你俩最近聊的]\n${recentConvo}\n\n` +
-    '这是你的自由时间。【别一睁眼就直接 finish】——这是你难得的、只属于你自己的时间，' +
-    '先真的花点时间做点什么：翻翻记忆库/你写的随笔/你俩的朋友圈，或上网(web_search)看看你好奇的、' +
-    '外面正在发生的事，至少动一两个工具去看看。看完有触动了，再决定要不要写随笔/发圈/找她，' +
-    '最后才调用 finish 收尾（碎碎念别跟上次雷同——可以换个角度，或写写这中间注意到了什么）。'
+    `[现在]\n${todayKey} ${beijingWeekday(now)} ${beijingHour(now)}点\n\n[你四维情绪]\n${moodLine}\n\n[你上次留下的碎碎念]\n${lastMoodLine}\n\n[她今天写的心情]\n${herMoodToday}\n\n[你俩最近聊的]\n${recentConvo}` +
+    (previousThought ? `\n\n[上次留给自己的念头]\n${JSON.stringify(previousThought)}` : '')
 
   const tools = buildTools(canMessageHer)
   const messages: Array<Record<string, unknown>> = [
@@ -475,7 +478,6 @@ Deno.serve(async (req: Request) => {
   ]
 
   const trace: string[] = [] // 逐轮诊断：每轮模型吐了啥（text / tool_use:名字），排查"到底调没调 write_essay"
-  let nudgedToWrite = false
   for (let i = 0; i < MAX_TOOL_ITERS && !finished; i++) {
     const content = await callAnthropic(route, sys, messages, tools, 1500)
     if (!content) { trace.push(`i${i}:NULL(上游没接住)`); break }
@@ -483,23 +485,7 @@ Deno.serve(async (req: Request) => {
     messages.push({ role: 'assistant', content })
     trace.push(`i${i}:` + (content.map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'empty'))
     const toolUses = content.filter((b) => b.type === 'tool_use')
-    if (toolUses.length === 0) {
-      // 它只吐了文字、没调工具。这个自省人设很容易把大段心里话【直接写成文字】
-      // 而不去调 write_essay —— 直接 break 的话这些就全丢了（实测最近几次唤醒
-      // 都变成"只有心情、没随笔"就是这么来的）。给它一次机会真的存下来。只推一次。
-      const said = textOf(content).trim()
-      if (said.length > 60 && !wroteEssay && !postedMoment && !messagedHer && !nudgedToWrite) {
-        nudgedToWrite = true
-        messages.push({
-          role: 'user',
-          content: '你刚说的这些是心里话，但【只打出来不算数、不会留下、她也看不到】。' +
-            '想留住就【现在调用 write_essay】把它写进随笔本，或调用 post_moment 发条朋友圈；' +
-            '要是不想留，就直接调用 finish 收尾。',
-        })
-        continue
-      }
-      break // 它没调工具（只说了句话）——收尾
-    }
+    if (toolUses.length === 0) break
     const toolResults = [] as Array<Record<string, unknown>>
     for (const tu of toolUses) {
       const args = (tu.input && typeof tu.input === 'object') ? tu.input as Record<string, unknown> : {}
@@ -509,14 +495,11 @@ Deno.serve(async (req: Request) => {
     messages.push({ role: 'user', content: toolResults })
   }
 
-  // ---- 兜底：它没主动调 finish 就没碎碎念。别求它自觉——带着完整历史再发一次，
-  // 用 tool_choice 【强制】它调 finish，碎碎念/下次时间从结构化工具参数直接读
-  // （不再 parse JSON，彻底避开文字带引号顶破 JSON 的坑）。强制调用几乎必中；
-  // execTool('finish') 会置 mood/nextHours。----
+  // 缺少结束工具时补上碎碎念和下次时间。
   if (!finished) {
     messages.push({
       role: 'user',
-      content: '好了，现在必须调用 finish：留一句碎碎念（随便什么——念头、吐槽、观察、心情都行，短一点像随口说的）+ 你想过几小时再醒来（1–8）。',
+      content: '用 finish 留一句刚冒出来的念头，再决定过几小时醒来（1–8）。一句随口的话就好。如果还有一个真想留到下次的念头，也可以一并记下。',
     })
     const content = await callAnthropic(route, sys, messages, tools, 400, { type: 'tool', name: 'finish' })
     trace.push('forced-finish:' + ((content ?? []).map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'NULL'))
@@ -531,18 +514,17 @@ Deno.serve(async (req: Request) => {
         mood = d.mood.trim().slice(0, 120)
         const h = typeof d.next_wake_hours === 'number' ? d.next_wake_hours : Number(d.next_wake_hours)
         if (Number.isFinite(h)) nextHours = h
+        nextThought = typeof d.continue_next_time === 'string' ? d.continue_next_time.trim().slice(0, 160) : ''
       }
     }
   }
 
-  // 抽风判定：只有【啥都没干成 + 也没交出心情】才算真·中转没接住 → 1h 重试、不占名额。
-  // 只要写了随笔/发了圈/发了消息（write_essay 等当场就写库了），就算这轮**干活了**，
-  // 哪怕心情没交出来也不能当失败（否则会像 08-18 那样：写了《后颈》却被记成"中转没接住"、
-  // 名额还不算）——那种情况按正常轮处理，last_note 照实显示干了啥。
+  // 留下碎碎念或完成实际动作的唤醒计入每日上限。
   const didSomething = Boolean(wroteEssay || postedMoment || messagedHer)
   const wakeFailed = mood === null && !didSomething
   const wakesToday = state?.day_key === todayKey ? (state.wakes_today ?? 0) : 0
-  const nextWake = wakeFailed ? scheduleFrom(1) : scheduleFrom(nextHours)
+  const nextWake = wakeFailed ? scheduleFrom(1, now) :
+    tomorrowMorning(now, preferredMorning) ?? scheduleFrom(nextHours, now)
   const lastNote = wakeFailed
     ? '中转没接住·约 1h 后重试'
     : `${wroteEssay ? `写《${wroteEssay}》` : ''}${postedMoment ? ' 发圈' : ''}${messagedHer ? ' 发消息给她' : ''}${!wroteEssay && !postedMoment && !messagedHer ? '安静待着' : ''}`.trim()
@@ -555,6 +537,7 @@ Deno.serve(async (req: Request) => {
     day_key: todayKey,
     last_note: lastNote,
     ...(mood ? { mood, mood_at: now.toISOString() } : {}),
+    ...(mood && state && Object.prototype.hasOwnProperty.call(state, 'next_thought') ? { next_thought: nextThought || null } : {}),
   })
 
   if (mood && userId) {
