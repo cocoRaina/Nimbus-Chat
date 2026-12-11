@@ -1126,3 +1126,17 @@
 .mv-topic-editor textarea { margin-block: 8px; }
 .mv-summary-sources ul { padding-inline-start: 18px; }
 .mv-summary-sources button { text-align: start; overflow-wrap: anywhere; }
+
+.mv-summary-switch { display: flex; gap: 8px; margin-bottom: 8px; }
+.mv-summary-switch button {
+  flex: 1;
+  min-height: 42px;
+  border: 1px solid var(--blue-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--blue-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mv-summary-switch button[aria-pressed="true"] { background: var(--blue-light); font-weight: 650; }

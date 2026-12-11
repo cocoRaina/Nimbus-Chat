@@ -1,10 +1,10 @@
+import { Link } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { fetchUsageLogs, type UsageLogRow } from '../storage/usageStats'
 import { fetchOpenRouter } from '../api/openrouter'
 import { supabase } from '../supabase/client'
-import { estimateTokens } from '../storage/conversationCompression'
 import { getRecallLog } from '../storage/memoryRecall'
 import { getCustomProviderDisplayName, getActiveProvider } from '../storage/apiProvider'
 import './UsagePage.css'
@@ -19,21 +19,6 @@ type CheckResult = {
   label: string
   status: CheckStatus
   detail: string
-}
-
-type CompressionEntry = {
-  conversationId: string
-  title: string
-  summaryText: string
-  updatedAt: string
-  wordCount: number
-}
-
-type DigestRow = {
-  id: string
-  digestDate: string
-  content: string
-  createdAt: string
 }
 
 type CoverageRow = {
@@ -56,7 +41,7 @@ const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
 const DIAG_TABS: Array<{ key: DiagTab; label: string; intro: string }> = [
   { key: 'usage', label: '用量', intro: 'token 花在哪、缓存帮你省了多少；底部可展开逐条明细和站子对账。' },
   { key: 'api', label: '渠道体检', intro: '给中转站做体检：通不通、缓存真不真、模型有没有被偷换。' },
-  { key: 'compress', label: '压缩', intro: '对话太长时旧消息会被压成一段摘要接着聊——摘要都在这，点开可查看。' },
+  { key: 'compress', label: '压缩', intro: '对话过长时会自动压缩，摘要正文可以在记忆库查看。' },
   { key: 'memory', label: '记忆', intro: '记忆管线的运行状态：每日摘要、每周睡眠巩固、每轮自动召回。记忆内容本身（看/确认/整理）在「记忆库」页面。' },
 ]
 
@@ -416,44 +401,6 @@ async function runApiChecks(model: string, signal: AbortSignal): Promise<CheckRe
   return results
 }
 
-// ── Compression cache loader ───────────────────────────────────────────────
-
-async function loadCompressionEntries(userId: string): Promise<CompressionEntry[]> {
-  if (!supabase) return []
-
-  // Load compression cache entries
-  const { data: cacheRows, error: cacheError } = await supabase
-    .from('compression_cache')
-    .select('conversation_id, summary_text, updated_at')
-    .eq('module', 'chat')
-    .order('updated_at', { ascending: false })
-    .limit(30)
-
-  if (cacheError) throw cacheError
-  if (!cacheRows || cacheRows.length === 0) return []
-
-  // Load matching session titles
-  const ids = (cacheRows as Array<{ conversation_id: string; summary_text: string; updated_at: string }>).map((r) => r.conversation_id)
-  const { data: sessionRows } = await supabase
-    .from('sessions')
-    .select('id, title')
-    .in('id', ids)
-    .eq('user_id', userId)
-
-  const titleMap = new Map<string, string>()
-  for (const s of (sessionRows ?? []) as Array<{ id: string; title: string | null }>) {
-    if (s.title) titleMap.set(s.id, s.title)
-  }
-
-  return (cacheRows as Array<{ conversation_id: string; summary_text: string; updated_at: string }>).map((row) => ({
-    conversationId: row.conversation_id,
-    title: titleMap.get(row.conversation_id) ?? `会话 ${row.conversation_id.slice(0, 8)}`,
-    summaryText: row.summary_text ?? '',
-    updatedAt: row.updated_at,
-    wordCount: (row.summary_text ?? '').length,
-  }))
-}
-
 // ── Component ──────────────────────────────────────────────────────────────
 
 type UsagePageProps = { user: User | null }
@@ -748,33 +695,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
     setCheckRunning(false)
   }
 
-  // ── Tab 3: Compression status ──────────────────────────────────────────
-  const [compressionEntries, setCompressionEntries] = useState<CompressionEntry[]>([])
-  const [compressionLoading, setCompressionLoading] = useState(false)
-  const [compressionError, setCompressionError] = useState<string | null>(null)
-  const [expandedId, setExpandedId] = useState<string | null>(null)
-
-  const loadCompression = useCallback(async () => {
-    if (!user) return
-    setCompressionLoading(true)
-    setCompressionError(null)
-    try {
-      const entries = await loadCompressionEntries(user.id)
-      setCompressionEntries(entries)
-    } catch (e) {
-      console.warn('加载压缩缓存失败', e)
-      setCompressionError('加载失败，请确认 compression_cache 表已创建。')
-    } finally {
-      setCompressionLoading(false)
-    }
-  }, [user])
-
-  useEffect(() => {
-    if (activeTab === 'compress') void loadCompression()
-  }, [activeTab, loadCompression])
-
   // ── Tab 4: Memory status (digests + coverage + recall log) ─────────────
-  const [digestRows, setDigestRows] = useState<DigestRow[]>([])
   const [coverageRows, setCoverageRows] = useState<CoverageRow[]>([])
   // 🌙 睡眠巩固的可见性：最近一次巩固提炼出的条目（memory_entries
   // source='consolidation'）。没有这张卡时巩固跑没跑、提了什么全是黑盒。
@@ -783,19 +704,13 @@ const UsagePage = ({ user }: UsagePageProps) => {
   >([])
   const [memoryLoading, setMemoryLoading] = useState(false)
   const [memoryError, setMemoryError] = useState<string | null>(null)
-  const [expandedDigestId, setExpandedDigestId] = useState<string | null>(null)
 
   const loadMemoryStatus = useCallback(async () => {
     if (!supabase) return
     setMemoryLoading(true)
     setMemoryError(null)
     try {
-      const [digestRes, coverageRes, consolidationRes] = await Promise.all([
-        supabase
-          .from('session_digests')
-          .select('id, digest_date, content, created_at')
-          .order('digest_date', { ascending: false })
-          .limit(14),
+      const [coverageRes, consolidationRes] = await Promise.all([
         supabase.rpc('digest_coverage', { check_days: 7 }),
         supabase
           .from('memory_entries')
@@ -805,7 +720,6 @@ const UsagePage = ({ user }: UsagePageProps) => {
           .order('created_at', { ascending: false })
           .limit(6),
       ])
-      if (digestRes.error) throw digestRes.error
       if (coverageRes.error) throw coverageRes.error
       setConsolidationRows(
         consolidationRes.error
@@ -813,14 +727,6 @@ const UsagePage = ({ user }: UsagePageProps) => {
           : ((consolidationRes.data ?? []) as Array<{ id: number; content: string; created_at: string; status: string }>).map(
               (r) => ({ id: r.id, content: r.content, createdAt: r.created_at, status: r.status }),
             ),
-      )
-      setDigestRows(
-        ((digestRes.data ?? []) as Array<{ id: string; digest_date: string; content: string; created_at: string }>).map((r) => ({
-          id: r.id,
-          digestDate: r.digest_date,
-          content: r.content,
-          createdAt: r.created_at,
-        })),
       )
       setCoverageRows(
         ((coverageRes.data ?? []) as Array<{ day: string; msg_count: number; digest_count: number }>).map((r) => ({
@@ -897,7 +803,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
   const headerRight = activeTab === 'usage'
     ? <button type="button" className="ghost" onClick={() => void loadUsageData()} disabled={loading}>{loading ? '刷新中…' : '刷新'}</button>
     : activeTab === 'compress'
-    ? <button type="button" className="ghost" onClick={() => void loadCompression()} disabled={compressionLoading}>{compressionLoading ? '刷新中…' : '刷新'}</button>
+    ? <span className="page-header-spacer" aria-hidden="true" />
     : activeTab === 'memory'
     ? <button type="button" className="ghost" onClick={() => void loadMemoryStatus()} disabled={memoryLoading}>{memoryLoading ? '刷新中…' : '刷新'}</button>
     : <button type="button" className="ghost" onClick={() => void loadHistory()} disabled={histLoading}>{histLoading ? '刷新中…' : '刷新'}</button>
@@ -1431,51 +1337,10 @@ const UsagePage = ({ user }: UsagePageProps) => {
       {/* ── Tab 3: Compression status ───────────────────────────────────── */}
       {activeTab === 'compress' && (
         <div className="diag-panel">
-          {compressionError ? <p className="usage-error">{compressionError}</p> : null}
-
           <section className="usage-section">
-            <h3>活跃压缩摘要（最近 30 条）</h3>
-            <p className="usage-hint">
-              一个会话聊太长时，早期消息会被自动压成一段「备忘」随对话携带（省 token、防爆上下文）。
-              每行是一个会话的当前备忘：点开能看小机把前情记成了什么样。
-            </p>
-            {compressionLoading ? (
-              <p className="usage-empty">加载中…</p>
-            ) : compressionEntries.length === 0 ? (
-              <p className="usage-empty">暂无压缩缓存，发送消息并触发压缩后会出现在这里。</p>
-            ) : (
-              <div className="compress-list">
-                {compressionEntries.map((entry) => {
-                  const isExpanded = expandedId === entry.conversationId
-                  const estTokens = estimateTokens(entry.summaryText)
-                  return (
-                    <div key={entry.conversationId} className="compress-card">
-                      <div
-                        className="compress-card-header"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setExpandedId(isExpanded ? null : entry.conversationId)}
-                        onKeyDown={(e) => e.key === 'Enter' && setExpandedId(isExpanded ? null : entry.conversationId)}
-                      >
-                        <span className="compress-status-dot" title="已有摘要" />
-                        <span className="compress-title">{entry.title}</span>
-                        <span className="compress-meta">
-                          {entry.wordCount} 字 · ~{formatTokenCount(estTokens)} tokens · {formatRelTime(entry.updatedAt)}
-                        </span>
-                        <span className="compress-chevron">{isExpanded ? '▲' : '▼'}</span>
-                      </div>
-                      {isExpanded && (
-                        <div className="compress-summary-body">
-                          <pre className="compress-summary-text">{entry.summaryText}</pre>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+            <h3>会话压缩</h3>
+            <Link to="/memory-vault?view=summaries&kind=compression">去记忆库看会话压缩摘要 ›</Link>
           </section>
-
         </div>
       )}
 
@@ -1539,41 +1404,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
           </section>
 
           <section className="usage-section">
-            <h3>会话摘要（最近 14 条）</h3>
-            {memoryLoading ? (
-              <p className="usage-empty">加载中…</p>
-            ) : digestRows.length === 0 ? (
-              <p className="usage-empty">还没有摘要——每天凌晨自动生成，或让 Claude 手动触发回填。</p>
-            ) : (
-              <div className="compress-list">
-                {digestRows.map((row) => {
-                  const isExpanded = expandedDigestId === row.id
-                  return (
-                    <div key={row.id} className="compress-card">
-                      <div
-                        className="compress-card-header"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setExpandedDigestId(isExpanded ? null : row.id)}
-                        onKeyDown={(e) => e.key === 'Enter' && setExpandedDigestId(isExpanded ? null : row.id)}
-                      >
-                        <span className="compress-status-dot" title="已生成" />
-                        <span className="compress-title">{row.digestDate.slice(5).replace('-', '.')}</span>
-                        <span className="compress-meta">
-                          {row.content.length} 字 · 生成于 {formatRelTime(row.createdAt)}
-                        </span>
-                        <span className="compress-chevron">{isExpanded ? '▲' : '▼'}</span>
-                      </div>
-                      {isExpanded && (
-                        <div className="compress-summary-body">
-                          <pre className="compress-summary-text">{row.content}</pre>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+            <Link to="/memory-vault?view=summaries&kind=daily">去记忆库看每日会话摘要 ›</Link>
           </section>
 
           <section className="usage-section">

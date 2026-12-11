@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { listMemoryBookmarks, type MemoryBookmark } from '../storage/memoryBookmarks'
 import { supabase } from '../supabase/client'
@@ -15,6 +15,9 @@ const chatLink = (session: string, message?: string) =>
   '/chat/' + encodeURIComponent(session) + (message ? '?message=' + encodeURIComponent(message) : '')
 
 export function MemoryReadingViews({ view }: { view: ReadingView }) {
+  const [params, setParams] = useSearchParams()
+  const summaryKind = params.get('kind') === 'compression' ? 'compression' : 'daily'
+  const [sessionTitles, setSessionTitles] = useState<Record<string, string>>({})
   const [bookmarks, setBookmarks] = useState<MemoryBookmark[]>([])
   const [summaries, setSummaries] = useState<Summary[]>([])
   const [compressions, setCompressions] = useState<Compression[]>([])
@@ -43,9 +46,15 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
             client.from('session_digests').select('id,session_id,digest_date,content')
               .order('digest_date', { ascending: false }).limit(30),
             client.from('compression_cache').select('conversation_id,summary_text,updated_at')
-              .eq('module', 'chat').order('updated_at', { ascending: false }).limit(20),
+              .eq('module', 'chat').order('updated_at', { ascending: false }).limit(30),
           ])
           if (daily.error && recent.error) throw daily.error
+          const ids = [...new Set([...(daily.data ?? []).map(({ session_id }) => session_id),
+            ...(recent.data ?? []).map(({ conversation_id }) => conversation_id)])]
+          if (ids.length) {
+            const { data: sessions } = await client.from('sessions').select('id,title').in('id', ids)
+            if (!signal?.aborted) setSessionTitles(Object.fromEntries((sessions ?? []).map(({ id, title }) => [id, title])))
+          }
           if (!signal?.aborted) {
             setSummaries(daily.data ?? [])
             setCompressions(recent.data ?? [])
@@ -96,13 +105,17 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
     }
   }
 
-  const empty = { bookmarks: !bookmarks.length, summaries: !summaries.length && !compressions.length,
+  const empty = { bookmarks: !bookmarks.length, summaries: summaryKind === 'daily' ? !summaries.length : !compressions.length,
     recall: !recalls.length, archive: !archives.length }[view]
   const emptyText = { bookmarks: '还没有书签。在聊天里长按消息，就能留个书签。',
-    summaries: '还没有生成摘要。', recall: '还没有保存的召回记录。', archive: '没有已归档的记忆。' }[view]
+    summaries: summaryKind === 'daily' ? '还没有每日摘要。' : '还没有会话压缩摘要。', recall: '还没有保存的召回记录。', archive: '没有已归档的记忆。' }[view]
 
   return <section className="mv-reading" aria-busy={!ready || busy}>
     {error && <div className="memory-vault-error" role="status">{error} <button type="button" className="ghost" onClick={() => void load()}>重试读取</button></div>}
+    {view === 'summaries' && <nav className="mv-summary-switch" aria-label="摘要类型">
+      <button type="button" aria-pressed={summaryKind === 'daily'} onClick={() => setParams({ view: 'summaries', kind: 'daily' }, { replace: true })}>每日摘要</button>
+      <button type="button" aria-pressed={summaryKind === 'compression'} onClick={() => setParams({ view: 'summaries', kind: 'compression' }, { replace: true })}>会话压缩</button>
+    </nav>}
     {!ready && <p role="status">正在读取…</p>}
     {ready && !error && empty && <p>{emptyText}</p>}
     {ready && view === 'bookmarks' && bookmarks.map((item) => <article key={item.id}>
@@ -125,14 +138,12 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
       </div>
     </article>)}
     {ready && view === 'summaries' && <>
-      {!!compressions.length && <h2>会话压缩摘要</h2>}
-      {compressions.map((item) => <details key={item.conversation_id}>
-        <summary>{new Date(item.updated_at).toLocaleString('zh-CN')} · 会话摘要</summary>
+      {summaryKind === 'compression' && compressions.map((item) => <details key={item.conversation_id}>
+        <summary>{new Date(item.updated_at).toLocaleString('zh-CN')} · {sessionTitles[item.conversation_id] || '会话'}</summary>
         <p>{item.summary_text}</p><Link to={chatLink(item.conversation_id)}>打开会话</Link>
       </details>)}
-      {!!summaries.length && <h2>每日会话摘要</h2>}
-      {summaries.map((item) => <details key={item.id}>
-        <summary>{item.digest_date} · 每日摘要</summary>
+      {summaryKind === 'daily' && summaries.map((item) => <details key={item.id}>
+        <summary>{item.digest_date} · {sessionTitles[item.session_id] || '会话'}</summary>
         <p>{item.content}</p><Link to={chatLink(item.session_id)}>打开会话</Link>
       </details>)}
     </>}
