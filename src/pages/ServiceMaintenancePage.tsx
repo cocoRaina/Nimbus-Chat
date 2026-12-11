@@ -33,7 +33,7 @@ async function request(signal: AbortSignal, resource: string, body?: object) {
   return response
 }
 
-export default function ServiceMaintenancePage() {
+export default function ServiceMaintenancePage({ embedded = false }: { embedded?: boolean }) {
   const goBack = useAppBack('/settings/group/services')
   const active = useRef<AbortController | null>(null)
   const [report, setReport] = useState<Report | null>(null)
@@ -67,12 +67,8 @@ export default function ServiceMaintenancePage() {
     }
   }
 
-  return <main className="blue-page blue-simple blue-settings">
-    <header className="blue-page-heading blue-simple-heading">
-      <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
-      <h1>服务维护</h1>
-    </header>
-    <section className="blue-surface service-maintenance">
+  const content = <section className="blue-surface service-maintenance">
+    {embedded && <h2>服务维护</h2>}
     <button className="ghost" type="button" disabled={busy} onClick={() => void run()}>检查服务与端口</button>
     {report && <>
       <dl>
@@ -97,5 +93,12 @@ export default function ServiceMaintenancePage() {
     {busy && <p role="status">正在处理…</p>}
     {message && <p role="status">{message}</p>}
     </section>
+  if (embedded) return content
+  return <main className="blue-page blue-simple blue-settings">
+    <header className="blue-page-heading blue-simple-heading">
+      <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
+      <h1>服务维护</h1>
+    </header>
+    {content}
   </main>
 }

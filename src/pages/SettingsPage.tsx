@@ -1,4 +1,7 @@
-import { Link, useSearchParams } from 'react-router-dom'
+import HomePage from './HomePage'
+import ExportPage from './ExportPage'
+import ServiceMaintenancePage from './ServiceMaintenancePage'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
@@ -109,16 +112,25 @@ const SettingsPage = ({
   }
   const section = (Object.keys(titles) as (keyof typeof titles)[])
     .find((key) => key === params.get('section')) ?? 'advanced'
+  const { group } = useParams()
+  const groups = {
+    appearance: { title: 'Appearance', sections: ['weather'] },
+    chat: { title: 'Chat Settings', sections: ['models', 'generation'] },
+    voice: { title: 'Voice & Calls', sections: ['voice'] },
+    companion: { title: 'Companion', sections: ['persona', 'wake'] },
+    account: { title: 'Account & Data', sections: [] },
+    services: { title: 'Services', sections: ['vps'] },
+  }
+  const category = group && Object.hasOwn(groups, group) ? groups[group as keyof typeof groups] : null
+  const pageTitle = category?.title ?? titles[section]
+  const sections = category?.sections ?? [section]
+  const showWake = sections.includes('wake')
   const advancedSections = ['generation', 'compression', 'memory', 'wake', 'persona'] as const
   const backRoutes: Partial<Record<keyof typeof titles, string>> = {
-    models: '/settings/group/chat',
-    generation: '/settings/group/chat',
-    persona: '/settings/group/companion',
-    wake: '/settings/group/companion',
     compression: '/memory-vault?view=summaries',
     memory: '/memory-vault',
   }
-  const goBack = useAppBack(backRoutes[section] ?? '/settings')
+  const goBack = useAppBack(category ? '/settings' : backRoutes[section] ?? '/settings')
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -295,7 +307,7 @@ const SettingsPage = ({
   // 会让 effect 重跑，重跑的 cleanup 把自己这次请求 cancel 掉，状态永远停在 loading。
   const wakeLoadedRef = useRef(false)
   useEffect(() => {
-    if (section !== 'wake' || wakeLoadedRef.current) return
+    if (!showWake || wakeLoadedRef.current) return
     let cancelled = false
     setWakeStatus('loading')
     void fetchAutonomousWakeConfig()
@@ -312,7 +324,7 @@ const SettingsPage = ({
     return () => {
       cancelled = true
     }
-  }, [section])
+  }, [showWake])
 
   const hasUnsavedWake =
     draftWakeConfig.enabled !== wakeConfig.enabled ||
@@ -1063,9 +1075,11 @@ const SettingsPage = ({
       ? defaultModelId
       : draftEnabledModels[0] ?? draftDefaultModel ?? defaultModelId
 
+  if (group && !category) return <Navigate to="/settings" replace />
+
   if (!ready || !settings) {
     return (
-      <div className="settings-shell app-shell">
+      <div className={`settings-shell app-shell${category ? " settings-group" : ""}`}>
         <header className="settings-header app-shell__header">
           <button
             type="button"
@@ -1075,7 +1089,7 @@ const SettingsPage = ({
           >
             ‹
           </button>
-          <h1 className="ui-title">{titles[section]}</h1>
+          <h1 className="ui-title">{pageTitle}</h1>
           <span className="header-spacer" />
         </header>
         <div className="settings-page app-shell__content">
@@ -1086,7 +1100,7 @@ const SettingsPage = ({
   }
 
   return (
-    <div className="settings-shell app-shell">
+    <div className={`settings-shell app-shell${category ? " settings-group" : ""}`}>
       <header className="settings-header app-shell__header">
         <button
           type="button"
@@ -1096,13 +1110,18 @@ const SettingsPage = ({
         >
           ‹
         </button>
-        <h1 className="ui-title">{titles[section]}</h1>
+        <h1 className="ui-title">{pageTitle}</h1>
         <span className="header-spacer" />
       </header>
 
       <div className="settings-page app-shell__content">
 
-        {section === 'advanced' ? (
+        {group === 'appearance' && <HomePage user={user} mode="appearance" />}
+        {group === 'account' && <section className="settings-section">
+          {user?.email && <p className="settings-account-email">{user.email}</p>}
+          <ExportPage user={user} embedded />
+        </section>}
+        {sections.includes('advanced') ? (
           <nav className="settings-category-list" aria-label="高级设置分类">
             {advancedSections.map((key) => (
               <Link key={key} to={`/settings/preferences?section=${key}`}>
@@ -1111,7 +1130,7 @@ const SettingsPage = ({
             ))}
           </nav>
         ) : null}
-      {section === 'appearance' ? (
+      {sections.includes('appearance') ? (
       <section id="preferences-appearance" className="settings-section">
           <div className="settings-form">
             <div className="settings-avatar-section">
@@ -1122,8 +1141,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'models' ? (
+      {sections.includes('models') ? (
       <section id="preferences-models" className="settings-section">
+          {category && <h2>{titles.models}</h2>}
           <div className="settings-form">
             <div className="model-select-card">
               <label>当前使用的 API</label>
@@ -1500,7 +1520,7 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'voice' ? (
+      {sections.includes('voice') ? (
       <section className="settings-section">
           <div className="settings-form">
             <label className="header-menu-toggle" style={{ paddingLeft: 0 }}>
@@ -1667,8 +1687,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'weather' ? (
+      {sections.includes('weather') ? (
       <section className="settings-section">
+          {category && <h2>{titles.weather}</h2>}
           <div className="settings-form">
             <span className="settings-hint">第一栏填专属 API Host（形如 abc123.qweatherapi.com，不填会 403），第二栏填16进制 API Key。Ed25519 才需下面的 PEM+凭据ID+项目ID。</span>
 
@@ -1784,8 +1805,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'generation' ? (
+      {sections.includes('generation') ? (
       <section className="settings-section">
+          {category && <h2>{titles.generation}</h2>}
           <div className="settings-form">
             <div className="field-group">
               <label htmlFor="temperature">温度 (0 - 2)</label>
@@ -1868,7 +1890,7 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'compression' ? (
+      {sections.includes('compression') ? (
       <section className="settings-section">
           <div className="settings-form">
             <div className="compression-fields">
@@ -1977,7 +1999,7 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'memory' ? (
+      {sections.includes('memory') ? (
       <section className="settings-section">
           <div className="settings-form">
             <div className="field-group">
@@ -2063,8 +2085,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'wake' ? (
+      {sections.includes('wake') ? (
       <section className="settings-section">
+          {category && <h2>{titles.wake}</h2>}
           <div className="settings-form">
             {wakeStatus === 'loading' ? (
               <span className="settings-hint">读取中…</span>
@@ -2156,8 +2179,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'persona' ? (
+      {sections.includes('persona') ? (
       <section className="settings-section">
+          {category && <h2>{titles.persona}</h2>}
           <div className="settings-form">
             <textarea
               className="system-prompt"
@@ -2254,8 +2278,9 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {section === 'vps' ? (
+      {sections.includes('vps') ? (
       <section id="preferences-vps" className="settings-section">
+          {category && <h2>{titles.vps}</h2>}
           <div className="settings-form">
             <label htmlFor="vpsUrl">VPS 地址</label>
             <input
@@ -2337,6 +2362,14 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
+
+        {group === 'services' && <div className="settings-service-tools">
+          <ServiceMaintenancePage embedded />
+          <nav className="settings-category-list" aria-label="诊断工具">
+            <Link to="/usage">用量与诊断 <span aria-hidden="true">›</span></Link>
+            <Link to="/console">Console <span aria-hidden="true">›</span></Link>
+          </nav>
+        </div>}
 
         <p style={{ textAlign: 'center', opacity: 0.5, fontSize: 12, margin: '24px 0 8px', userSelect: 'text' }}>
           构建 {__BUILD_ID__}

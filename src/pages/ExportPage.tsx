@@ -274,7 +274,7 @@ const renderMarkdown = (
   return lines.join('\n')
 }
 
-const ExportPage = ({ user }: { user: User | null }) => {
+const ExportPage = ({ user, embedded = false }: { user: User | null; embedded?: boolean }) => {
   const navigate = useNavigate()
   const goBack = useAppBack('/life')
   const [format, setFormat] = useState<ExportFormat>('markdown')
@@ -462,18 +462,18 @@ const ExportPage = ({ user }: { user: User | null }) => {
   }
 
   return (
-    <div className="export-page">
-      <header className="export-header">
+    <div className={embedded ? "settings-inline-export" : "export-page"}>
+      {!embedded && <header className="export-header">
         <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">Export</h1>
         <button type="button" className="ghost" onClick={() => navigate('/')}>
           Chat
         </button>
-      </header>
+      </header>}
 
       <section className="export-card export-package-card">
-        <span className="export-washi-tape" aria-hidden="true" />
-        <h2 className="ui-title">My Data 📦</h2>
+        {!embedded && <span className="export-washi-tape" aria-hidden="true" />}
+        <h2 className="ui-title">{embedded ? "导出数据" : "My Data 📦"}</h2>
 
         <div className="export-subsection">
           <h3>Format</h3>
@@ -537,7 +537,7 @@ const ExportPage = ({ user }: { user: User | null }) => {
         </button>
       </section>
 
-      <p className="export-attribution">Built by Wren and Claude</p>
+      {!embedded && <p className="export-attribution">Built by Wren and Claude</p>}
     </div>
   )
 }

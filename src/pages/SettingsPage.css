@@ -604,3 +604,32 @@
   background: var(--blue-card);
   color: var(--blue-ink);
 }
+
+.settings-group.app-shell,
+.settings-group .settings-header { background: var(--blue-bg); }
+.settings-group .settings-header { justify-content: flex-start; gap: 8px; }
+.settings-group .settings-header h1 { font-size: 25px; color: var(--blue-ink); }
+.settings-group .settings-header .header-spacer { display: none; }
+.settings-group .settings-page { gap: 20px; }
+.settings-group .settings-page > :is(.settings-section, .home-preferences, .settings-service-tools) {
+  width: min(100%, 580px);
+  max-width: 580px;
+  margin-inline: auto;
+}
+.settings-group .settings-section + .settings-section { border-top: 1px solid var(--blue-border); padding-top: 18px; }
+.settings-group :is(.settings-section, .service-maintenance) h2 {
+  margin: 0 0 12px;
+  font: 650 16px/1.4 var(--font-sans);
+  color: var(--blue-ink);
+}
+.settings-group .home-preferences { padding-block: 0; }
+.settings-group :is(.home-settings-card, .home-preferences-link, .service-maintenance, .settings-inline-export .export-card) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--blue-border);
+}
+.settings-group .home-preferences-link { min-height: 44px; }
+.settings-group .settings-account-email { overflow-wrap: anywhere; }

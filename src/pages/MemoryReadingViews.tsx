@@ -123,7 +123,7 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
     </nav>}
     {!ready && <p className="memory-vault-empty" role="status">正在读取…</p>}
     {ready && !error && empty && <p className="memory-vault-empty">{emptyText}</p>}
-    {ready && view === 'bookmarks' && bookmarks.map((item) => <article key={item.id}>
+    {ready && view === 'bookmarks' && bookmarks.map((item) => <article className="mv-reading-card" key={item.id}>
       {edit?.id === item.id ? <input className="inline-input" aria-label="书签名称" maxLength={120}
         value={edit.title} onChange={(event) => setEdit({ id: item.id, title: event.target.value })} />
         : <h2>{item.title}</h2>}
@@ -172,7 +172,7 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
         <Link className="mv-source-link" to={chatLink(item.session_id, item.id)}>打开原会话</Link>
       </div>
     </details>)}
-    {ready && view === 'archive' && archives.map((item) => <article key={item.archive_id}>
+    {ready && view === 'archive' && archives.map((item) => <article className="mv-reading-card" key={item.archive_id}>
       <h2>{item.category ?? '记忆'}</h2><p>{item.content}</p>
       <div className="mv-reading-actions">
         <button type="button" disabled={busy} onClick={() => void apply(async () => {

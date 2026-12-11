@@ -1,6 +1,6 @@
-import { DirectoryRow, type DirectoryItem } from '../components/DirectoryRow'
+import { DirectoryRow } from '../components/DirectoryRow'
 import { useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import type { ChatMessage, ChatSession } from '../types'
 import { useAppBack } from '../navigation'
@@ -127,50 +127,13 @@ export function LifePage() {
   )
 }
 
-const preference = '/settings/preferences'
-
-const profileSections: Record<string, { title: string; detail?: string; icon: string; links: DirectoryItem[] }> = {
-  appearance: { title: '外观', icon: 'm4 20 4-1L21 6l-3-3L5 16z', links: [
-    { label: '首页布局与壁纸', to: '/home-layout' },
-    { label: '天气', to: preference + '?section=weather' },
-  ] },
-  chat: { title: '聊天', detail: '模型与 API 连接', icon: 'M3 5h18v12H8l-5 4z', links: [
-    { label: '模型与 API 连接', to: preference + '?section=models' },
-    { label: '生成与思考', to: preference + '?section=generation' },
-  ] },
-  voice: { title: '语音与通话', icon: 'M8 3h8v10a4 4 0 0 1-8 0z M5 12a7 7 0 0 0 14 0 M12 19v3', links: [
-    { label: '语音模型与通话设置', to: preference + '?section=voice' },
-  ] },
-  companion: { title: '小机', icon: 'M4 7h16v13H4z M12 7V3m-4 9h.1m8 0h.1', links: [
-    { label: '人设、主页与朋友圈', to: preference + '?section=persona' },
-    { label: '自主唤醒', to: preference + '?section=wake' },
-  ] },
-  account: { title: '账号与数据', icon: 'M3 6h18v14H3z M3 10h18m-13 5h8', links: [
-    { label: '管理账号', to: '/auth' },
-    { label: '数据与导出', to: '/export' },
-  ] },
-  services: { title: '服务与诊断', detail: 'VPS、通知与维护', icon: 'M13 7a4 4 0 0 0 5-5l-3 3-2-2 3-3a4 4 0 0 0-5 5L3 15a2 2 0 0 0 3 3z', links: [
-    { label: 'VPS 与通知', to: preference + '?section=vps' },
-    { label: '用量与诊断', to: '/usage' },
-    { label: '服务维护', to: '/settings/maintenance' },
-    { label: 'Console', to: '/console' },
-  ] },
-}
-
-export function ProfileSectionPage() {
-  const { group = '' } = useParams()
-  const goBack = useAppBack('/settings')
-  const section = Object.hasOwn(profileSections, group) ? profileSections[group] : null
-  if (!section) return <Navigate to="/settings" replace />
-  return <main className="blue-page blue-simple blue-settings" data-nimbus-scroll="profile">
-    <header className="blue-page-heading blue-simple-heading">
-      <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
-      <h1>{section.title}</h1>
-    </header>
-    <nav className="blue-directory-list" aria-label={section.title}>
-      {section.links.map((item) => <DirectoryRow key={item.to} {...item} />)}
-    </nav>
-  </main>
+const profileSections: Record<string, { title: string; detail?: string; icon: string }> = {
+  appearance: { title: '外观', icon: 'm4 20 4-1L21 6l-3-3L5 16z' },
+  chat: { title: '聊天', detail: '模型与 API 连接', icon: 'M3 5h18v12H8l-5 4z' },
+  voice: { title: '语音与通话', icon: 'M8 3h8v10a4 4 0 0 1-8 0z M5 12a7 7 0 0 0 14 0 M12 19v3' },
+  companion: { title: '小机', icon: 'M4 7h16v13H4z M12 7V3m-4 9h.1m8 0h.1' },
+  account: { title: '账号与数据', icon: 'M3 6h18v14H3z M3 10h18m-13 5h8' },
+  services: { title: '服务与诊断', detail: 'VPS、通知与维护', icon: 'M13 7a4 4 0 0 0 5-5l-3 3-2-2 3-3a4 4 0 0 0-5 5L3 15a2 2 0 0 0 3 3z' },
 }
 
 export function ProfilePage({ user }: { user: User | null }) {
@@ -199,9 +162,9 @@ export function ProfilePage({ user }: { user: User | null }) {
         </div>
       </section>
       <nav className="blue-directory-list" aria-label="设置">
-        {Object.entries(profileSections).map(([key, { title, detail, icon, links }]) => (
+        {Object.entries(profileSections).map(([key, { title, detail, icon }]) => (
           <DirectoryRow key={key} label={title} detail={detail} icon={icon}
-            to={links.length === 1 ? links[0].to : '/settings/group/' + key} />
+            to={'/settings/group/' + key} />
         ))}
       </nav>
     </main>

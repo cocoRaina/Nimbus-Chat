@@ -97,7 +97,7 @@ import { setupBackgroundPoll } from './storage/backgroundPoll'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import './App.css'
 import { AppNavigation } from './navigation'
-import { ChatLanding, LifePage, ProfilePage, ProfileSectionPage } from './pages/BlueHourPages'
+import { ChatLanding, LifePage, ProfilePage } from './pages/BlueHourPages'
 // Heavy routes are code-split — only the active route's chunk loads.
 // Keep AuthPage and ChatPage statically imported (they're hit immediately).
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -6229,9 +6229,6 @@ TOOL_SEARCH_HANDOFF,
           </RequireAuth>
         } />
         <Route path="/studio" element={<Navigate to="/life" replace />} />
-        <Route path="/settings/group/:group" element={
-          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><ProfileSectionPage /></RequireAuth>
-        } />
         <Route path="/settings/maintenance" element={
           <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><ServiceMaintenancePage /></RequireAuth>
         } />
@@ -6349,23 +6346,26 @@ TOOL_SEARCH_HANDOFF,
             </RequireAuth>
           }
         />
-        <Route
-          path="/settings/preferences"
-          element={
-            <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
-              <SettingsPage
-                key={location.search}
-                user={user}
-                settings={userSettings}
-                ready={settingsReady}
-                onSaveSettings={handleSaveSettings}
-                onSaveSnackSystemPrompt={handleSaveSnackSystemPrompt}
-                onSaveSyzygyPostPrompt={handleSaveSyzygyPostSystemPrompt}
-                onSaveSyzygyReplyPrompt={handleSaveSyzygyReplySystemPrompt}
-              />
-            </RequireAuth>
-          }
-        />
+        {["/settings/preferences", "/settings/group/:group"].map((path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
+                <SettingsPage
+                  key={location.pathname + location.search}
+                  user={user}
+                  settings={userSettings}
+                  ready={settingsReady}
+                  onSaveSettings={handleSaveSettings}
+                  onSaveSnackSystemPrompt={handleSaveSnackSystemPrompt}
+                  onSaveSyzygyPostPrompt={handleSaveSyzygyPostSystemPrompt}
+                  onSaveSyzygyReplyPrompt={handleSaveSyzygyReplySystemPrompt}
+                />
+              </RequireAuth>
+            }
+          />
+        ))}
         <Route
           path="/snacks"
           element={

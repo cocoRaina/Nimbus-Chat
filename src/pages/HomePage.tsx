@@ -246,7 +246,7 @@ const buildCurrentWeekDates = (today: Date): string[] => {
 
 type HomePageProps = {
   user: User | null;
-  mode?: "default" | "settings";
+  mode?: "default" | "settings" | "appearance";
 };
 
 function initialLayout(): HomeSettingsState {
@@ -302,7 +302,7 @@ const readFileAsDataUrl = (file: Blob): Promise<string> =>
   });
 
 const HomePage = ({ user, mode = "default" }: HomePageProps) => {
-  const isSettingsPage = mode === "settings";
+  const isSettingsPage = mode !== "default";
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
   const goBack = useAppBack("/settings");
@@ -568,6 +568,89 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
     ) : <section className="home-dates glass-card">纪念日 <small>在首页编辑中添加日期</small></section>,
   };
 
+  const homePreferences = isSettingsPage && <>
+    {notice && <p className="home-notice" role="status">{notice}</p>}
+
+    <section className="glass-card home-settings-card">
+      <h2 className="home-settings-title">首页壁纸</h2>
+      <div className="home-wallpaper-preview">
+        {backgroundImageUrl ? <img src={backgroundImageUrl} alt="当前首页壁纸预览" /> : <span>Blue Hour</span>}
+      </div>
+      <div className="background-controls">
+        <button type="button" className="ghost" disabled={wallpaperBusy} onClick={() => bgFileInputRef.current?.click()}>
+          {backgroundImageKey ? "更换壁纸" : "上传壁纸"}
+        </button>
+        {backgroundImageKey && <button type="button" className="ghost" disabled={wallpaperBusy}
+          onClick={() => void handleRemoveBgImage()}>移除壁纸</button>}
+      </div>
+      <input ref={bgFileInputRef} type="file" accept="image/*" hidden
+        aria-label="选择首页壁纸" onChange={(event) => void handleBgImageSelected(event)} />
+    </section>
+
+    <Link className="glass-card home-preferences-link" to="/?edit=1">
+      编辑首页组件 <span aria-hidden="true">›</span>
+    </Link>
+
+    <section className="glass-card home-settings-card">
+      <h2 className="home-settings-title ui-title">在一起时间</h2>
+      <label className="together-input">
+        <span>起始日期</span>
+        <input
+          type="datetime-local"
+          value={togetherInputValue}
+          onChange={(event) => handleTogetherSinceChange(event.target.value)}
+        />
+      </label>
+    </section>
+
+    <section className="glass-card home-settings-card">
+      <h2 className="home-settings-title ui-title">重要的日子</h2>
+      {importantDates.length === 0 ? (
+        <p className="impdate-empty">还没有——点下面添加，会在首页倒数。</p>
+      ) : null}
+      {importantDates.map((d) => (
+        <div key={d.id} className="impdate-row">
+          <input
+            className="impdate-emoji"
+            type="text"
+            value={d.emoji}
+            maxLength={2}
+            onChange={(e) => updateImpDate(d.id, { emoji: e.target.value })}
+            aria-label="纪念日图标"
+          />
+          <input
+            className="impdate-name"
+            type="text"
+            value={d.name}
+            placeholder="纪念日名称"
+            aria-label="纪念日名称"
+            onChange={(e) => updateImpDate(d.id, { name: e.target.value })}
+          />
+          <input
+            className="impdate-date"
+            type="date"
+            value={/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ""}
+            onChange={(e) => updateImpDate(d.id, { date: e.target.value })}
+            aria-label="日期"
+          />
+          <button
+            type="button"
+            className="impdate-del"
+            onClick={() => removeImpDate(d.id)}
+            aria-label="删除纪念日"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="background-controls">
+        <button type="button" className="ghost" onClick={addImpDate}>＋ 添加</button>
+      </div>
+    </section>
+  </>;
+
+  if (mode === "appearance") return <div className="home-preferences">{homePreferences}</div>;
+
   return (
     <main data-nimbus-scroll="home"
       className={`home-page app-shell ${isSettingsPage ? "home-page--settings" : ""}${editMode ? " home-page--edit" : ""}${!isSettingsPage && backgroundImageUrl ? " home-page--has-bg" : ""}`}
@@ -588,84 +671,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                 <h1>首页与壁纸</h1>
               </header>
 
-              {notice && <p className="home-notice" role="status">{notice}</p>}
-
-              <section className="glass-card home-settings-card">
-                <h2 className="home-settings-title">首页壁纸</h2>
-                <div className="home-wallpaper-preview">
-                  {backgroundImageUrl ? <img src={backgroundImageUrl} alt="当前首页壁纸预览" /> : <span>Blue Hour</span>}
-                </div>
-                <div className="background-controls">
-                  <button type="button" className="ghost" disabled={wallpaperBusy} onClick={() => bgFileInputRef.current?.click()}>
-                    {backgroundImageKey ? "更换壁纸" : "上传壁纸"}
-                  </button>
-                  {backgroundImageKey && <button type="button" className="ghost" disabled={wallpaperBusy}
-                    onClick={() => void handleRemoveBgImage()}>移除壁纸</button>}
-                </div>
-                <input ref={bgFileInputRef} type="file" accept="image/*" hidden
-                  aria-label="选择首页壁纸" onChange={(event) => void handleBgImageSelected(event)} />
-              </section>
-
-              <Link className="glass-card home-preferences-link" to="/?edit=1">
-                编辑首页组件 <span aria-hidden="true">›</span>
-              </Link>
-
-              <section className="glass-card home-settings-card">
-                <h2 className="home-settings-title ui-title">在一起时间</h2>
-                <label className="together-input">
-                  <span>起始日期</span>
-                  <input
-                    type="datetime-local"
-                    value={togetherInputValue}
-                    onChange={(event) => handleTogetherSinceChange(event.target.value)}
-                  />
-                </label>
-              </section>
-
-              <section className="glass-card home-settings-card">
-                <h2 className="home-settings-title ui-title">重要的日子</h2>
-                {importantDates.length === 0 ? (
-                  <p className="impdate-empty">还没有——点下面添加，会在首页倒数。</p>
-                ) : null}
-                {importantDates.map((d) => (
-                  <div key={d.id} className="impdate-row">
-                    <input
-                      className="impdate-emoji"
-                      type="text"
-                      value={d.emoji}
-                      maxLength={2}
-                      onChange={(e) => updateImpDate(d.id, { emoji: e.target.value })}
-                      aria-label="纪念日图标"
-                    />
-                    <input
-                      className="impdate-name"
-                      type="text"
-                      value={d.name}
-                      placeholder="纪念日名称"
-                      aria-label="纪念日名称"
-                      onChange={(e) => updateImpDate(d.id, { name: e.target.value })}
-                    />
-                    <input
-                      className="impdate-date"
-                      type="date"
-                      value={/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ""}
-                      onChange={(e) => updateImpDate(d.id, { date: e.target.value })}
-                      aria-label="日期"
-                    />
-                    <button
-                      type="button"
-                      className="impdate-del"
-                      onClick={() => removeImpDate(d.id)}
-                      aria-label="删除纪念日"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                <div className="background-controls">
-                  <button type="button" className="ghost" onClick={addImpDate}>＋ 添加</button>
-                </div>
-              </section>
+              {homePreferences}
             </div>
           ) : (
             <>

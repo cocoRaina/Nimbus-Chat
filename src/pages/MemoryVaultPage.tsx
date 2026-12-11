@@ -54,6 +54,16 @@ const NAV: { key: Tab; label: string; title: string }[] = [
 
 const librarySections = ['overview', 'memories', 'review', 'bookmarks', 'summaries', 'recall'] as const
 
+function RefreshButton({ onRefresh, loading }: { onRefresh: () => void; loading: boolean }) {
+  return <button type="button" className="btn-refresh" onClick={onRefresh} disabled={loading}
+    aria-label={loading ? '正在刷新' : '刷新'} title="刷新">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 4v6h-6M20 10a8 8 0 1 0 .2 4" />
+    </svg>
+  </button>
+}
+
 const PAGE_SIZE = 20
 const DEFAULT_CATEGORY = '日常'
 
@@ -898,7 +908,7 @@ const MemoriesTab = ({
               value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
             />
             <button type="button" className="btn-add-new" onClick={() => { cancelEdit(); setShowNew(true) }} title="新增记忆">＋</button>
-            <button type="button" className="btn-refresh" onClick={() => void refresh()} disabled={loading} title="Refresh">{loading ? '…' : '↺'}</button>
+            <RefreshButton onRefresh={() => void refresh()} loading={loading} />
           </div>
           <div className="toolbar-row2">
             <div className="source-filter">
@@ -965,7 +975,11 @@ const MemoriesTab = ({
                         <span className="memory-vault-item-tags">{memory.tags.map((tag) => <span key={tag} className="tag">#{tag}</span>)}</span>
                       ) : null}
                     </div>
-                    <p className="memory-vault-item-content">{memory.content}</p>
+                    {memory.content.length > 120
+                      ? <details className="mv-memory-text">
+                          <summary><span>{memory.content}</span><span className="mv-text-toggle"><span>展开全文</span><span>收起</span></span></summary>
+                        </details>
+                      : <p className="memory-vault-item-content">{memory.content}</p>}
                     {sourceIdsBySummary[memory.id] && <details className="mv-summary-sources">
                       <summary>主题总结 · {sourceIdsBySummary[memory.id].length} 条来源</summary>
                       <ul>{sourceIdsBySummary[memory.id].map((id) => {
@@ -1127,7 +1141,7 @@ const EssaysTab = () => {
           <input className="memory-vault-search" type="search" placeholder="搜索标题 / 正文 / 主题" value={search} onChange={(e) => setSearch(e.target.value)} />
           <span className="memory-vault-count">{items.length} 篇</span>
           <div className="toolbar-actions">
-            <button type="button" className="btn-refresh" onClick={() => void refresh()} disabled={loading} title="Refresh">{loading ? '…' : '↺'}</button>
+            <RefreshButton onRefresh={() => void refresh()} loading={loading} />
           </div>
         </div>
 
@@ -1263,7 +1277,7 @@ const DiariesTab = () => {
           <span className="memory-vault-count">{items.length} 篇</span>
           <div className="toolbar-actions">
             <button type="button" className="btn-add-new" onClick={() => { cancelEdit(); setShowNew(true) }} title="新增日记">＋</button>
-            <button type="button" className="btn-refresh" onClick={() => void refresh()} disabled={loading} title="Refresh">{loading ? '…' : '↺'}</button>
+            <RefreshButton onRefresh={() => void refresh()} loading={loading} />
           </div>
         </div>
 
@@ -1432,7 +1446,7 @@ const LettersTab = () => {
           <span className="memory-vault-count">{items.length} 封</span>
           <div className="toolbar-actions">
             <button type="button" className="btn-add-new" onClick={() => { cancelEdit(); setShowNew(true) }} title="新增交接信">＋</button>
-            <button type="button" className="btn-refresh" onClick={() => void refresh()} disabled={loading} title="Refresh">{loading ? '…' : '↺'}</button>
+            <RefreshButton onRefresh={() => void refresh()} loading={loading} />
           </div>
         </div>
 
@@ -1616,7 +1630,7 @@ const TimelineTab = () => {
               <option value={5}>5★ only</option>
             </select>
             <button type="button" className="btn-add-new" onClick={() => { cancelEdit(); setShowNew(true) }} title="新增事件">＋</button>
-            <button type="button" className="btn-refresh" onClick={() => void refresh()} disabled={loading} title="Refresh">{loading ? '…' : '↺'}</button>
+            <RefreshButton onRefresh={() => void refresh()} loading={loading} />
           </div>
           <div className="toolbar-row2">
             <div className="source-filter">
