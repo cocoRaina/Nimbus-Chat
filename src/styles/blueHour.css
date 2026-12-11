@@ -254,3 +254,23 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
 .service-maintenance dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
 .service-maintenance dd { margin: 0; }
 .service-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.blue-profile-groups {
+  display: grid;
+  gap: 18px;
+}
+.blue-profile-group h2 {
+  margin: 0 0 8px 4px;
+  color: var(--blue-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.blue-profile-card {
+  padding-inline: 12px;
+  background: var(--blue-card);
+  border: 1px solid var(--blue-border);
+  border-radius: 16px;
+}
+.blue-profile-card .blue-directory-row { min-height: 52px; }
+.blue-profile-card .blue-directory-row:last-child { border-bottom: 0; }
+.blue-profile-card .blue-directory-row > svg { color: var(--blue-strong); }

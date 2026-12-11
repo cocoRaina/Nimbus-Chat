@@ -118,7 +118,7 @@ const SettingsPage = ({
     chat: { title: 'Chat Settings', sections: ['models', 'generation'] },
     voice: { title: 'Voice & Calls', sections: ['voice'] },
     companion: { title: 'Companion', sections: ['persona', 'wake'] },
-    account: { title: 'Account & Data', sections: [] },
+    account: { title: 'Data', sections: [] },
     services: { title: 'Services', sections: ['vps'] },
   }
   const category = group && Object.hasOwn(groups, group) ? groups[group as keyof typeof groups] : null
@@ -1118,7 +1118,6 @@ const SettingsPage = ({
 
         {group === 'appearance' && <HomePage user={user} mode="appearance" />}
         {group === 'account' && <section className="settings-section">
-          {user?.email && <p className="settings-account-email">{user.email}</p>}
           <ExportPage user={user} embedded />
         </section>}
         {sections.includes('advanced') ? (

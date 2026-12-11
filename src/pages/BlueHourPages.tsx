@@ -132,9 +132,14 @@ const profileSections: Record<string, { title: string; detail?: string; icon: st
   chat: { title: '聊天', detail: '模型与 API 连接', icon: 'M3 5h18v12H8l-5 4z' },
   voice: { title: '语音与通话', icon: 'M8 3h8v10a4 4 0 0 1-8 0z M5 12a7 7 0 0 0 14 0 M12 19v3' },
   companion: { title: '小机', icon: 'M4 7h16v13H4z M12 7V3m-4 9h.1m8 0h.1' },
-  account: { title: '账号与数据', icon: 'M3 6h18v14H3z M3 10h18m-13 5h8' },
+  account: { title: '数据', detail: '导出数据', icon: 'M3 6h18v14H3z M3 10h18m-13 5h8' },
   services: { title: '服务与诊断', detail: 'VPS、通知与维护', icon: 'M13 7a4 4 0 0 0 5-5l-3 3-2-2 3-3a4 4 0 0 0-5 5L3 15a2 2 0 0 0 3 3z' },
 }
+
+const profileGroups = [
+  { label: '使用偏好', keys: ['appearance', 'chat', 'voice', 'companion'] },
+  { label: '数据与服务', keys: ['account', 'services'] },
+]
 
 export function ProfilePage({ user }: { user: User | null }) {
   const goBack = useAppBack('/life')
@@ -158,13 +163,20 @@ export function ProfilePage({ user }: { user: User | null }) {
         </div>
         <div>
           <h2>{displayName}</h2>
-          {user?.email && <p>{user.email}</p>}
         </div>
       </section>
-      <nav className="blue-directory-list" aria-label="设置">
-        {Object.entries(profileSections).map(([key, { title, detail, icon }]) => (
-          <DirectoryRow key={key} label={title} detail={detail} icon={icon}
-            to={'/settings/group/' + key} />
+      <nav className="blue-profile-groups" aria-label="设置">
+        {profileGroups.map(({ label, keys }) => (
+          <section key={label} className="blue-profile-group" aria-label={label}>
+            <h2>{label}</h2>
+            <div className="blue-profile-card">
+              {keys.map((key) => {
+                const { title, detail, icon } = profileSections[key]
+                return <DirectoryRow key={key} label={title} detail={detail} icon={icon}
+                  to={'/settings/group/' + key} />
+              })}
+            </div>
+          </section>
         ))}
       </nav>
     </main>

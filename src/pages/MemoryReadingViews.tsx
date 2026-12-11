@@ -143,7 +143,7 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
       </div>
     </article>)}
     {ready && view === 'summaries' && <>
-      {summaryKind === 'compression' && compressions.map((item) => <details key={item.conversation_id}>
+      {summaryKind === 'compression' && compressions.map((item) => <details className="mv-reading-card" key={item.conversation_id}>
         <summary>{sessionTitles[item.conversation_id] || '会话'}
           <time dateTime={item.updated_at}>最近压缩 · {eventTime.format(new Date(item.updated_at))}</time>
         </summary>

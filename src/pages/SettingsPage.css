@@ -632,4 +632,13 @@
   border-bottom: 1px solid var(--blue-border);
 }
 .settings-group .home-preferences-link { min-height: 44px; }
-.settings-group .settings-account-email { overflow-wrap: anywhere; }
+
+.settings-group .settings-page > .settings-section,
+.settings-group .home-settings-card,
+.settings-group .service-maintenance {
+  padding: 14px;
+  border: 1px solid var(--blue-border);
+  border-radius: 16px;
+  background: var(--blue-card);
+}
+.settings-group .settings-inline-export .export-card { padding-bottom: 0; border: 0; }
