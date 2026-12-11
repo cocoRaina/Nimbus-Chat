@@ -1,3 +1,4 @@
+import { DirectoryRow } from '../components/DirectoryRow'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -116,6 +117,7 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
       <button type="button" aria-pressed={summaryKind === 'daily'} onClick={() => setParams({ view: 'summaries', kind: 'daily' }, { replace: true })}>每日摘要</button>
       <button type="button" aria-pressed={summaryKind === 'compression'} onClick={() => setParams({ view: 'summaries', kind: 'compression' }, { replace: true })}>会话压缩</button>
     </nav>}
+    {view === 'summaries' && <DirectoryRow label="摘要设置" to="/settings/preferences?section=compression" />}
     {!ready && <p role="status">正在读取…</p>}
     {ready && !error && empty && <p>{emptyText}</p>}
     {ready && view === 'bookmarks' && bookmarks.map((item) => <article key={item.id}>

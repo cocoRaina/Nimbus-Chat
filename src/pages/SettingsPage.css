@@ -595,3 +595,12 @@
 
 .voice-model-library button { flex-shrink: 0; }
 .voice-model-library .search-input { flex: 1; min-width: 0; }
+
+.settings-form :is(input:is([type="text"], [type="password"], [type="number"], [type="url"], [type="search"], :not([type])), select, textarea) {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--blue-border);
+  border-radius: 12px;
+  background: var(--blue-card);
+  color: var(--blue-ink);
+}

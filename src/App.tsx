@@ -97,7 +97,7 @@ import { setupBackgroundPoll } from './storage/backgroundPoll'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import './App.css'
 import { AppNavigation } from './navigation'
-import { ChatLanding, LifePage, ProfilePage } from './pages/BlueHourPages'
+import { ChatLanding, LifePage, ProfilePage, ProfileSectionPage } from './pages/BlueHourPages'
 // Heavy routes are code-split — only the active route's chunk loads.
 // Keep AuthPage and ChatPage statically imported (they're hit immediately).
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
@@ -106,7 +106,7 @@ const MemoryVaultPage = lazy(() => import('./pages/MemoryVaultPage'))
 const CheckinPage = lazy(() => import('./pages/CheckinPage'))
 const HealthSyncPage = lazy(() => import('./pages/HealthSyncPage'))
 const ExportPage = lazy(() => import('./pages/ExportPage'))
-const StudioPage = lazy(() => import('./pages/StudioPage'))
+const ServiceMaintenancePage = lazy(() => import('./pages/ServiceMaintenancePage'))
 const HomePage = lazy(() => import('./pages/HomePage'))
 const HomeLayoutSettingsPage = lazy(() => import('./pages/HomeLayoutSettingsPage'))
 const UsagePage = lazy(() => import('./pages/UsagePage'))
@@ -6228,8 +6228,12 @@ TOOL_SEARCH_HANDOFF,
             <ChatLanding sessions={sessions} messages={messages} ready={sessionsReady} onCreate={createSessionEntry} />
           </RequireAuth>
         } />
-        <Route path="/studio" element={
-          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><StudioPage enabledModels={enabledModels} /></RequireAuth>
+        <Route path="/studio" element={<Navigate to="/life" replace />} />
+        <Route path="/settings/group/:group" element={
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><ProfileSectionPage /></RequireAuth>
+        } />
+        <Route path="/settings/maintenance" element={
+          <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><ServiceMaintenancePage /></RequireAuth>
         } />
         <Route path="/life" element={
           <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}><LifePage /></RequireAuth>

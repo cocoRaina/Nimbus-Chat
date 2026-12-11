@@ -1,8 +1,8 @@
+import { DirectoryRow, type DirectoryItem } from '../components/DirectoryRow'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import type { ChatMessage, ChatSession } from '../types'
-import { isVpsConfigured } from '../storage/vpsConfig'
 import { useAppBack } from '../navigation'
 import { getChatListPreview } from './ChatPage'
 import LocalAvatar from '../components/LocalAvatar'
@@ -96,6 +96,9 @@ const lifeGroups = [
   ] },
   { title: '回忆', links: [
     ['记忆库', '/memory-vault', 'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5'],
+    ['日记', '/memory-vault?view=diaries', 'M5 3h14v18H5z M9 8h6m-6 4h6m-6 4h4'],
+    ['交接信', '/memory-vault?view=letters', 'M3 5h18v14H3z M3 6l9 7 9-7'],
+    ['时间轴', '/memory-vault?view=timeline', 'M12 6v6l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'],
   ] },
 ] as const
 
@@ -108,21 +111,15 @@ export function LifePage() {
     <main className="blue-page blue-simple blue-life" data-nimbus-scroll="tab">
       <header className="blue-page-heading blue-simple-heading">
         <h1>Life</h1>
-        <Link className="blue-small-control" aria-label="个人资料" to="/settings">
+        <Link className="blue-small-control" aria-label="设置" to="/settings">
           <Icon path="M9 3h6l1 3 3 1 2 4-2 2v4l-4 3-3-1-3 1-4-3v-4l-2-2 2-4 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
         </Link>
       </header>
       {lifeGroups.map(({ title, links }) => (
         <section className="blue-life-group" key={title} aria-label={title}>
           <h2>{title}</h2>
-          <nav className="blue-life-list" aria-label={title}>
-            {links.map(([label, route, icon]) => (
-              <Link key={route} className={route === '/memory-vault' ? 'blue-life-memory' : undefined} to={route}>
-                <Icon path={icon} />
-                <span>{label}{route === '/memory-vault' && <small>日记、交接信与时间轴</small>}</span>
-                <span className="blue-life-arrow" aria-hidden="true">›</span>
-              </Link>
-            ))}
+          <nav className="blue-directory-list" aria-label={title}>
+            {links.map(([label, to, icon]) => <DirectoryRow key={to} label={label} to={to} icon={icon} />)}
           </nav>
         </section>
       ))}
@@ -132,29 +129,48 @@ export function LifePage() {
 
 const preference = '/settings/preferences'
 
-type ProfileLink = {
-  label: string
-  to: string
-  detail?: string
+const profileSections: Record<string, { title: string; detail?: string; icon: string; links: DirectoryItem[] }> = {
+  appearance: { title: '外观', icon: 'm4 20 4-1L21 6l-3-3L5 16z', links: [
+    { label: '首页布局与壁纸', to: '/home-layout' },
+    { label: '天气', to: preference + '?section=weather' },
+  ] },
+  chat: { title: '聊天', detail: '模型与 API 连接', icon: 'M3 5h18v12H8l-5 4z', links: [
+    { label: '模型与 API 连接', to: preference + '?section=models' },
+    { label: '生成与思考', to: preference + '?section=generation' },
+  ] },
+  voice: { title: '语音与通话', icon: 'M8 3h8v10a4 4 0 0 1-8 0z M5 12a7 7 0 0 0 14 0 M12 19v3', links: [
+    { label: '语音模型与通话设置', to: preference + '?section=voice' },
+  ] },
+  companion: { title: '小机', icon: 'M4 7h16v13H4z M12 7V3m-4 9h.1m8 0h.1', links: [
+    { label: '人设、主页与朋友圈', to: preference + '?section=persona' },
+    { label: '自主唤醒', to: preference + '?section=wake' },
+  ] },
+  account: { title: '账号与数据', icon: 'M3 6h18v14H3z M3 10h18m-13 5h8', links: [
+    { label: '管理账号', to: '/auth' },
+    { label: '数据与导出', to: '/export' },
+  ] },
+  services: { title: '服务与诊断', detail: 'VPS、通知与维护', icon: 'M13 7a4 4 0 0 0 5-5l-3 3-2-2 3-3a4 4 0 0 0-5 5L3 15a2 2 0 0 0 3 3z', links: [
+    { label: 'VPS 与通知', to: preference + '?section=vps' },
+    { label: '用量与诊断', to: '/usage' },
+    { label: '服务维护', to: '/settings/maintenance' },
+    { label: 'Console', to: '/console' },
+  ] },
 }
 
-function ProfileGroup({ title, links }: { title: string; links: ProfileLink[] }) {
-  return (
-    <section className="blue-profile-group" aria-label={title}>
-      <h2>{title}</h2>
-      <div className="blue-surface">
-        {links.map(({ label, to, detail }) => (
-          <Link className="blue-settings-row" key={to} to={to}>
-            <strong>{label}</strong>
-            <span className="blue-profile-row-end">
-              {detail && <small>{detail}</small>}
-              <span aria-hidden="true">›</span>
-            </span>
-          </Link>
-        ))}
-      </div>
-    </section>
-  )
+export function ProfileSectionPage() {
+  const { group = '' } = useParams()
+  const goBack = useAppBack('/settings')
+  const section = Object.hasOwn(profileSections, group) ? profileSections[group] : null
+  if (!section) return <Navigate to="/settings" replace />
+  return <main className="blue-page blue-simple blue-settings" data-nimbus-scroll="profile">
+    <header className="blue-page-heading blue-simple-heading">
+      <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
+      <h1>{section.title}</h1>
+    </header>
+    <nav className="blue-directory-list" aria-label={section.title}>
+      {section.links.map((item) => <DirectoryRow key={item.to} {...item} />)}
+    </nav>
+  </main>
 }
 
 export function ProfilePage({ user }: { user: User | null }) {
@@ -180,26 +196,14 @@ export function ProfilePage({ user }: { user: User | null }) {
         <div>
           <h2>{displayName}</h2>
           {user?.email && <p>{user.email}</p>}
-          <Link to="/auth">管理账号</Link>
         </div>
       </section>
-      <div className="blue-settings-list">
-        <ProfileGroup title="个性化" links={[
-          { label: '首页与壁纸', to: '/home-layout' },
-          { label: '语音', to: `${preference}?section=voice` },
-          { label: '天气', to: `${preference}?section=weather` },
-        ]} />
-        <ProfileGroup title="连接与诊断" links={[
-          { label: '模型与 API', to: `${preference}?section=models` },
-          { label: 'VPS 与推送', to: `${preference}?section=vps`, detail: isVpsConfigured() ? '已配置' : '未配置' },
-          { label: '控制台', to: '/console' },
-          { label: '用量与诊断', to: '/usage' },
-        ]} />
-        <ProfileGroup title="更多" links={[
-          { label: '数据与导出', to: '/export' },
-          { label: '高级设置', to: `${preference}?section=advanced` },
-        ]} />
-      </div>
+      <nav className="blue-directory-list" aria-label="设置">
+        {Object.entries(profileSections).map(([key, { title, detail, icon, links }]) => (
+          <DirectoryRow key={key} label={title} detail={detail} icon={icon}
+            to={links.length === 1 ? links[0].to : '/settings/group/' + key} />
+        ))}
+      </nav>
     </main>
   )
 }

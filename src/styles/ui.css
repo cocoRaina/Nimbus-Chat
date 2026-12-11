@@ -13,6 +13,8 @@
   --blue-divider: rgba(64, 91, 126, 0.14);
   --blue-shadow: 0 4px 20px rgba(64, 91, 126, 0.08);
   --blue-radius: 20px;
+  --blue-row-height: 48px;
+  --blue-row-gap: 12px;
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',
     Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial,
     sans-serif;
