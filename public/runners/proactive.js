@@ -47,6 +47,7 @@ addEventListener('checkProactive', async (resolve, reject) => {
         id: Math.floor(Math.random() * 2000000000),
         title: cfg.name || '沈暮',
         body: m.text,
+        channelId: 'proactive',
       }])
     }
     if (msgs.length > 0 && msgs[msgs.length - 1].created_at) {
