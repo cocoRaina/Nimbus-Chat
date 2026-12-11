@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Diary, HandoffLetter, Memory, TimelineEvent } from '../types'
 import {
   createDiary,
@@ -80,7 +80,7 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultP
     <main className={`memory-vault-page app-shell${isMemoryView ? ' mv-library' : ''}`}>
       <header className="page-header-bar">
         <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
-        <h1 className="ui-title">{activeNav.title}</h1>
+        <h1 className="ui-title">{isMemoryView ? 'Memory' : activeNav.title}</h1>
         <span className="page-header-spacer" aria-hidden="true" />
       </header>
       {isMemoryView ? <>
@@ -92,7 +92,7 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultP
           ))}
         </nav>
         <MemoriesTab view={tab} openView={openView} topic={params.get('topic') ?? ''}
-          coreOnly={params.get('filter') === 'core'} recentMessages={recentMessages}
+          memoryId={params.get('id')} coreOnly={params.get('filter') === 'core'} recentMessages={recentMessages}
           memoryExtractProvider={memoryExtractProvider} />
       </> : <button className="mv-back-to-library" type="button" onClick={() => openView('overview')}>记忆概览</button>}
 
@@ -341,6 +341,7 @@ const MemoriesTab = ({
   openView,
   topic,
   coreOnly,
+  memoryId,
   recentMessages,
   memoryExtractProvider,
 }: {
@@ -348,6 +349,7 @@ const MemoriesTab = ({
   openView: (view: Tab, filter?: Record<string, string>) => void
   topic: string
   coreOnly: boolean
+  memoryId: string | null
   recentMessages: ExtractMessageInput[]
   memoryExtractProvider: ProviderId
 }) => {
@@ -368,6 +370,12 @@ const MemoriesTab = ({
   const [showNew, setShowNew] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [pendingEntries, setPendingEntries] = useState<PendingEntry[]>([])
+  const [pendingLoading, setPendingLoading] = useState(true)
+  const [pendingError, setPendingError] = useState('')
+  const [reviewEdit, setReviewEdit] = useState<{ id: number; content: string } | null>(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const reviewing = useRef(false)
+  const promotedIds = useRef(new Set<number>())
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [lastLog, setLastLog] = useState<{
     messages_scanned: number
@@ -379,15 +387,19 @@ const MemoriesTab = ({
   } | null>(null)
 
   const refreshPending = useCallback(async () => {
-    if (!supabase) return
-    const { data } = await supabase
+    if (!supabase) { setPendingLoading(false); return }
+    setPendingLoading(true)
+    setPendingError('')
+    const { data, error: readError } = await supabase
       .from('memory_entries')
       .select('id,content,source,created_at,revises_memory_id,revises_old_content')
       .eq('status', 'pending')
       .eq('is_deleted', false)
       .order('created_at', { ascending: false })
       .limit(50)
-    setPendingEntries(data ?? [])
+    if (readError) setPendingError('待审核记忆加载失败。')
+    else setPendingEntries(data ?? [])
+    setPendingLoading(false)
   }, [])
 
   // 确认一条待定记忆。普通条目 → 新增；修订条目（revises_memory_id）→
@@ -402,72 +414,66 @@ const MemoriesTab = ({
         console.warn('修订原记忆失败，退化为新增', e)
       }
     }
-    await createMemory({ content: entry.content, category: '自动提取', tags: ['auto'], source: 'auto' })
+    const memory = await createMemory({ content: entry.content, category: '自动提取', tags: ['auto'], source: 'auto' })
+    void supabase?.functions.invoke('auto_embed', {
+      body: { records: [{ id: memory.id, content: memory.content }], table: 'memories' },
+    })
   }
 
-  const handleConfirmEntry = async (entry: PendingEntry) => {
-    if (!supabase) return
+  const runReview = async (action: () => Promise<void>) => {
+    if (reviewing.current) return
+    reviewing.current = true
+    setReviewBusy(true)
+    setError(null)
     try {
-      await promotePendingEntry(entry)
-      await supabase.from('memory_entries').update({ status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', entry.id)
+      await action()
+      setReviewEdit(null)
+    } catch (error) {
+      console.warn('处理待审核记忆失败', error)
       await refreshPending()
       await refresh()
-    } catch (e) {
-      console.warn('确认记忆失败', e)
-      setError('确认失败')
+      setError('有记忆未处理完成，请重试。')
+    } finally {
+      reviewing.current = false
+      setReviewBusy(false)
     }
   }
 
-  const handleDismissEntry = async (id: number) => {
-    if (!supabase) return
-    try {
-      const { data, error: deleteError } = await supabase.from('memory_entries').delete().eq('id', id).select('id')
-      if (deleteError) throw deleteError
-      if (!data || data.length === 0) { setError('忽略失败：没有删除权限'); return }
-      await refreshPending()
-    } catch (e) {
-      console.warn('忽略记忆失败', e)
-      setError('忽略失败')
-    }
-  }
-
-  const handleConfirmAll = async () => {
-    if (!supabase || pendingEntries.length === 0) return
-    try {
-      // 逐条走 promote：修订条目 UPDATE 原记忆（embedding 由回填 cron 重算），
-      // 普通条目新增并批量喂 auto_embed。
-      const newMemories: Array<{ id: number; content: string }> = []
-      for (const entry of pendingEntries) {
-        if (entry.revises_memory_id != null) {
-          try {
-            await updateMemory(entry.revises_memory_id, { content: entry.content })
-            continue
-          } catch (e) {
-            console.warn('修订原记忆失败，退化为新增', e)
-          }
+  const confirmEntries = (entries: PendingEntry[]) => {
+    const client = supabase
+    if (!client) return
+    void runReview(async () => {
+      for (const entry of entries) {
+        if (!promotedIds.current.has(entry.id)) {
+          await promotePendingEntry(entry)
+          promotedIds.current.add(entry.id)
         }
-        const created = await createMemory({ content: entry.content, category: '自动提取', tags: ['auto'], source: 'auto' })
-        newMemories.push({ id: created.id, content: created.content })
-      }
-      await supabase.from('memory_entries').update({ status: 'confirmed', updated_at: new Date().toISOString() }).in('id', pendingEntries.map((e) => e.id))
-      if (newMemories.length > 0) {
-        void supabase.functions.invoke('auto_embed', {
-          body: { records: newMemories.map((m) => ({ id: m.id, content: m.content })), table: 'memories' },
-        })
+        const { error: confirmError } = await client.from('memory_entries')
+          .update({ status: 'confirmed', updated_at: new Date().toISOString() })
+          .eq('id', entry.id)
+        if (confirmError) throw confirmError
+        promotedIds.current.delete(entry.id)
       }
       await refreshPending()
       await refresh()
-    } catch (e) {
-      console.warn('批量确认失败', e)
-      setError('批量确认失败')
-    }
+    })
+  }
+
+  const handleDismissEntry = (id: number) => {
+    const client = supabase
+    if (!client) return
+    void runReview(async () => {
+      const { data, error: deleteError } = await client.from('memory_entries').delete().eq('id', id).select('id')
+      if (deleteError || !data?.length) throw deleteError ?? new Error('没有删除权限')
+      await refreshPending()
+    })
   }
 
   const refresh = useCallback(async () => {
     setLoading(true)
     setError(null)
     try { setMemories(await listMemories()) }
-    catch (loadError) { console.warn('加载记忆失败', loadError); setError('Load failed') }
+    catch (loadError) { console.warn('加载记忆失败', loadError); setError('记忆加载失败') }
     finally { setLoading(false) }
   }, [])
 
@@ -545,6 +551,7 @@ const MemoriesTab = ({
   }, [memories])
 
   const filtered = useMemo(() => {
+    if (memoryId) return memories.filter((memory) => String(memory.id) === memoryId)
     const term = searchTerm.trim().toLowerCase()
     return memories.filter((m) => {
       if (activeFilter === 'locked' && !m.locked) return false
@@ -552,11 +559,11 @@ const MemoriesTab = ({
       if (activeFilter === 'auto' && m.source !== 'auto') return false
       if (topic && (m.category || DEFAULT_CATEGORY) !== topic) return false
       if (!term) return true
-      return m.content.toLowerCase().includes(term) || m.tags.some((tag) => tag.toLowerCase().includes(term))
+      return m.category.toLowerCase().includes(term) || m.content.toLowerCase().includes(term) || m.tags.some((tag) => tag.toLowerCase().includes(term))
     })
-  }, [memories, searchTerm, activeFilter, topic])
+  }, [memories, searchTerm, activeFilter, topic, memoryId])
 
-  useEffect(() => { setPage(0) }, [searchTerm, activeFilter, topic])
+  useEffect(() => { setPage(0) }, [searchTerm, activeFilter, topic, memoryId])
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
   const paginated = useMemo(() => filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), [filtered, page])
@@ -569,7 +576,7 @@ const MemoriesTab = ({
 
   const handleSave = async () => {
     const content = draft.content.trim()
-    if (!content) { setError('Content cannot be empty'); return }
+    if (!content) { setError('请填写记忆内容'); return }
     setSaving(true); setError(null)
     try {
       const tags = parseTagsInput(draft.tagsInput)
@@ -577,7 +584,7 @@ const MemoriesTab = ({
       if (editingId !== null) await updateMemory(editingId, { content, category, tags })
       else await createMemory({ content, category, tags })
       cancelEdit(); await refresh()
-    } catch (saveError) { console.warn('保存记忆失败', saveError); setError('Save failed') }
+    } catch (saveError) { console.warn('保存记忆失败', saveError); setError('保存失败') }
     finally { setSaving(false) }
   }
 
@@ -589,7 +596,7 @@ const MemoriesTab = ({
       if (editingId === deleteConfirmId) cancelEdit()
       setDeleteConfirmId(null)
       await refresh()
-    } catch (deleteError) { console.warn('删除记忆失败', deleteError); setError('Delete failed') }
+    } catch (deleteError) { console.warn('删除记忆失败', deleteError); setError('删除失败') }
   }
 
   const handleToggleLock = async (id: number, locked: boolean) => {
@@ -605,17 +612,15 @@ const MemoriesTab = ({
 
   if (view === 'overview') return <div className="mv-overview">
     <section className="mv-overview-summary">
-      <h2>记忆概览</h2>
       <div className="mv-overview-counts">
         <div><strong>{loading ? '—' : memories.length}</strong><span>已收录</span></div>
         <div><strong>{loading ? '—' : lockedBudget.count}</strong><span>核心记忆</span></div>
-        <div><strong>{loading ? '—' : topics.length}</strong><span>主题</span></div>
       </div>
     </section>
     {error && <p className="memory-vault-error" role="status">{error}</p>}
     <button className="mv-review-link" type="button" onClick={() => openView('review')}>
-      <span><strong>待审核</strong><small>{pendingEntries.length ? `${pendingEntries.length} 条新记忆等你确认` : '查看新提取的记忆'}</small></span>
-      <span aria-hidden="true">›</span>
+      <strong>待审核</strong>
+      <span>{!pendingLoading && !pendingError && <>{pendingEntries.length} 条 </>}<span aria-hidden="true">›</span></span>
     </button>
     <div className="mv-overview-links">
       <button type="button" onClick={() => { setSourceFilter('all'); openView('memories', { filter: 'core' }) }}>核心记忆 <span aria-hidden="true">›</span></button>
@@ -630,27 +635,39 @@ const MemoriesTab = ({
         setSearchTerm('')
         openView('memories', { topic: name })
       }}>
-        <span>{name}</span><progress aria-hidden="true" value={count} max={topics[0][1]} /><span>{count}</span>
+        <span>{name}</span><span>{count} <span aria-hidden="true">›</span></span>
       </button>)}
     </section>}
+    <section className="mv-recent">
+      <h2>最近收录</h2>
+      {memories.slice(0, 3).map((memory) => <button key={memory.id} type="button"
+        onClick={() => { cancelEdit(); openView('memories', { id: String(memory.id) }) }}>
+        <time dateTime={memory.createdAt}>{new Date(memory.createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}</time>
+        <span>{memory.content}</span>
+      </button>)}
+      {!loading && !error && !memories.length && <p>还没有收录的记忆。</p>}
+    </section>
   </div>
 
   return (
     <>
       <ConfirmDialog
         open={deleteConfirmId !== null}
-        title="Delete Memory"
-        description="Delete? This cannot be undone."
-        confirmLabel="Delete"
+        title="删除这条记忆？"
+        description="删除后，它会从记忆列表移除。"
+        confirmLabel="删除"
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteConfirmId(null)}
       />
 
-      {view === 'review' && (pendingEntries.length > 0 ? (
+      {view === 'review' && (pendingError ? (
+        <div className="mv-review-empty" role="status">{pendingError} <button type="button" className="ghost" onClick={() => void refreshPending()}>重试</button></div>
+      ) : pendingLoading && !pendingEntries.length ? <p className="mv-review-empty" role="status">正在加载…</p>
+      : pendingEntries.length > 0 ? (
         <section className="pending-entries-card">
           <h2>待审核 · {pendingEntries.length}</h2>
           <div className="pending-entries-header">
-            <button type="button" className="btn-confirm-all" onClick={() => void handleConfirmAll()}>全部确认</button>
+            <button type="button" className="btn-confirm-all" disabled={reviewBusy || !!reviewEdit} onClick={() => confirmEntries(pendingEntries)}>全部确认</button>
           </div>
           <ul className="pending-entries-list">
             {pendingEntries.map((entry) => (
@@ -665,10 +682,23 @@ const MemoriesTab = ({
                     🌙 睡眠巩固：从近两周的相处里提炼的模式
                   </p>
                 ) : null}
-                <p className="pending-entry-content">{entry.content}</p>
+                {reviewEdit?.id === entry.id
+                  ? <textarea className="inline-textarea" aria-label="修正待审核记忆" rows={3} value={reviewEdit.content}
+                      disabled={reviewBusy} onChange={(event) => setReviewEdit({ id: entry.id, content: event.target.value })} />
+                  : <p className="pending-entry-content">{entry.content}</p>}
                 <div className="pending-entry-actions">
-                  <button type="button" className="btn-confirm" onClick={() => void handleConfirmEntry(entry)}>确认</button>
-                  <button type="button" className="btn-dismiss" onClick={() => void handleDismissEntry(entry.id)}>忽略</button>
+                  {reviewEdit?.id === entry.id ? <>
+                    <button type="button" className="btn-confirm" disabled={reviewBusy || !reviewEdit.content.trim()}
+                      onClick={() => confirmEntries([{ ...entry, content: reviewEdit.content.trim() }])}>修正后收录</button>
+                    <button type="button" className="btn-dismiss" disabled={reviewBusy} onClick={() => setReviewEdit(null)}>取消</button>
+                  </> : <>
+                    <button type="button" className="btn-confirm" disabled={reviewBusy || !!reviewEdit}
+                      onClick={() => confirmEntries([entry])}>收录</button>
+                    <button type="button" className="btn-dismiss" disabled={reviewBusy || !!reviewEdit || promotedIds.current.has(entry.id)}
+                      onClick={() => setReviewEdit({ id: entry.id, content: entry.content })}>修正</button>
+                    <button type="button" className="btn-dismiss" disabled={reviewBusy || !!reviewEdit || promotedIds.current.has(entry.id)}
+                      onClick={() => handleDismissEntry(entry.id)}>忽略</button>
+                  </>}
                 </div>
               </li>
             ))}
@@ -680,8 +710,13 @@ const MemoriesTab = ({
 
       {view === 'memories' && <>
       <section className="memory-vault-list">
+        {memoryId && <button className="mv-topic-filter" type="button" onClick={() => {
+          setSourceFilter('all')
+          setSearchTerm('')
+          openView('memories')
+        }}>查看全部记忆</button>}
         {topic && <button className="mv-topic-filter" type="button" onClick={() => openView('memories')}>{topic} ×</button>}
-        <div className="memory-vault-toolbar">
+        {!memoryId && <div className="memory-vault-toolbar">
           <div className="toolbar-row1">
             <input
               className="memory-vault-search" type="search" aria-label="搜索记忆" placeholder="搜索记忆或标签"
@@ -705,7 +740,7 @@ const MemoriesTab = ({
               </span>
             </div>
           ) : null}
-        </div>
+        </div>}
 
         <datalist id="memory-category-suggestions">
           {categories.map((c) => <option key={c} value={c} />)}
@@ -718,13 +753,13 @@ const MemoriesTab = ({
             {showNew ? (
               <li className="memory-vault-item inline-form">
                 <div className="inline-form-row">
-                  <input value={draft.category} onChange={(e) => setDraft((s) => ({ ...s, category: e.target.value }))} placeholder="Category" list="memory-category-suggestions" className="inline-input" />
-                  <input value={draft.tagsInput} onChange={(e) => setDraft((s) => ({ ...s, tagsInput: e.target.value }))} placeholder="Tags (comma-separated)" className="inline-input" />
+                  <input value={draft.category} onChange={(e) => setDraft((s) => ({ ...s, category: e.target.value }))} aria-label="主题" placeholder="主题" list="memory-category-suggestions" className="inline-input" />
+                  <input value={draft.tagsInput} onChange={(e) => setDraft((s) => ({ ...s, tagsInput: e.target.value }))} aria-label="标签" placeholder="标签（用逗号分隔）" className="inline-input" />
                 </div>
-                <textarea value={draft.content} onChange={(e) => setDraft((s) => ({ ...s, content: e.target.value }))} rows={3} placeholder="Write something worth remembering…" className="inline-textarea" autoFocus />
+                <textarea value={draft.content} onChange={(e) => setDraft((s) => ({ ...s, content: e.target.value }))} rows={3} aria-label="记忆内容" placeholder="写下想记住的事情…" className="inline-textarea" autoFocus />
                 <div className="memory-vault-item-actions">
-                  <button type="button" className="primary" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中…' : 'Add'}</button>
-                  <button type="button" className="ghost" onClick={cancelEdit} disabled={saving}>Cancel</button>
+                  <button type="button" className="primary" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中…' : '新增'}</button>
+                  <button type="button" className="ghost" onClick={cancelEdit} disabled={saving}>取消</button>
                 </div>
               </li>
             ) : null}
@@ -733,13 +768,13 @@ const MemoriesTab = ({
                 {editingId === memory.id ? (
                   <>
                     <div className="inline-form-row">
-                      <input value={draft.category} onChange={(e) => setDraft((s) => ({ ...s, category: e.target.value }))} placeholder="Category" list="memory-category-suggestions" className="inline-input" />
-                      <input value={draft.tagsInput} onChange={(e) => setDraft((s) => ({ ...s, tagsInput: e.target.value }))} placeholder="Tags (comma-separated)" className="inline-input" />
+                      <input value={draft.category} onChange={(e) => setDraft((s) => ({ ...s, category: e.target.value }))} aria-label="主题" placeholder="主题" list="memory-category-suggestions" className="inline-input" />
+                      <input value={draft.tagsInput} onChange={(e) => setDraft((s) => ({ ...s, tagsInput: e.target.value }))} aria-label="标签" placeholder="标签（用逗号分隔）" className="inline-input" />
                     </div>
-                    <textarea value={draft.content} onChange={(e) => setDraft((s) => ({ ...s, content: e.target.value }))} rows={3} className="inline-textarea" autoFocus />
+                    <textarea value={draft.content} onChange={(e) => setDraft((s) => ({ ...s, content: e.target.value }))} rows={3} aria-label="记忆内容" className="inline-textarea" autoFocus />
                     <div className="memory-vault-item-actions">
-                      <button type="button" className="primary" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中…' : 'Save'}</button>
-                      <button type="button" className="ghost" onClick={cancelEdit} disabled={saving}>Cancel</button>
+                      <button type="button" className="primary" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中…' : '保存'}</button>
+                      <button type="button" className="ghost" onClick={cancelEdit} disabled={saving}>取消</button>
                       <button type="button" className="ghost" onClick={() => void handleToggleLock(memory.id, memory.locked)}>{memory.locked ? '🔒' : '🔓'}</button>
                       <button type="button" className="danger" onClick={() => handleDelete(memory.id)}>删除</button>
                     </div>
@@ -769,9 +804,9 @@ const MemoriesTab = ({
         )}
         {totalPages > 1 ? (
           <div className="memory-vault-pagination">
-            <button type="button" className="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← Prev</button>
+            <button type="button" className="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>上一页</button>
             <span className="pagination-info">{page + 1} / {totalPages}（共 {filtered.length} 条）</span>
-            <button type="button" className="ghost" disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)}>Next →</button>
+            <button type="button" className="ghost" disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)}>下一页</button>
           </div>
         ) : null}
       </section>

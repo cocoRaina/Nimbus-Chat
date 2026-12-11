@@ -1019,50 +1019,82 @@
   display: grid;
   gap: 12px;
 }
-.mv-overview :is(button, section), .mv-back-to-library, .mv-topic-filter {
-  border: 1px solid var(--blue-border);
-  border-radius: 16px;
-  background: var(--blue-card);
+.mv-library .page-header-bar h1 {
+  font-family: var(--font-serif, Georgia, serif);
+  font-size: clamp(29px, 8vw, 38px);
+  font-weight: 500;
+}
+.mv-overview button, .mv-back-to-library, .mv-topic-filter {
   color: var(--blue-ink);
   font: inherit;
+  cursor: pointer;
 }
-.mv-overview button, .mv-back-to-library, .mv-topic-filter { cursor: pointer; }
-.mv-overview h2, .pending-entries-card h2 { margin: 0 0 12px; font-size: 16px; }
-.mv-overview-summary, .mv-topics { padding: 14px; }
-.mv-overview .mv-overview-summary { background: var(--blue-light); }
-.mv-overview-counts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.mv-overview-counts div { display: grid; gap: 2px; }
-.mv-overview-counts strong { font: 31px/1.1 var(--font-serif, Georgia, serif); }
-.mv-overview-counts span, .mv-review-link small { color: var(--blue-muted); font-size: 12px; }
-.mv-review-link, .mv-overview-links button {
+.mv-overview button { border: 0; background: transparent; }
+.mv-overview h2, .pending-entries-card h2 { margin: 0 0 8px; font-size: 15px; }
+.mv-overview-summary { padding: 15px; border-radius: 15px; background: var(--blue-light); }
+.mv-overview-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mv-overview-counts div { display: flex; align-items: baseline; justify-content: center; gap: 7px; }
+.mv-overview-counts div + div { border-inline-start: 1px solid var(--blue-border); }
+.mv-overview-counts strong { font: 28px/1 var(--font-serif, Georgia, serif); }
+.mv-overview-counts span, .mv-review-link > span { color: var(--blue-muted); font-size: 13px; }
+.mv-review-link, .mv-overview-links button, .mv-topics button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 12px;
-  text-align: start;
-}
-.mv-review-link > span:first-child { display: grid; gap: 4px; }
-.mv-overview-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.mv-topics button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44% auto;
-  align-items: center;
   gap: 8px;
+  min-height: 44px;
+  padding: 8px 2px;
   width: 100%;
-  min-height: 42px;
   text-align: start;
+  border-bottom: 1px solid var(--blue-border) !important;
+}
+.mv-review-link { padding-block: 11px; }
+.mv-overview-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.mv-overview-links button { font-size: 12px; }
+.mv-topics button { overflow-wrap: anywhere; }
+.mv-topics button > span:last-child { color: var(--blue-muted); flex: 0 0 auto; }
+.mv-recent button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 2px;
+  text-align: start;
+  border-top: 1px solid var(--blue-border);
+  line-height: 1.5;
+}
+.mv-recent time, .mv-recent p, .mv-review-empty { color: var(--blue-muted); font-size: 13px; }
+.mv-recent button > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mv-back-to-library, .mv-topic-filter {
+  padding: 8px 12px;
+  background: var(--blue-card);
+  border: 1px solid var(--blue-border);
+  border-radius: 12px;
+}
+.mv-memory-date { margin-inline-start: auto; color: var(--blue-muted); font-size: 12px; }
+.mv-library .memory-vault-list {
+  padding-inline: 0;
+  background: transparent;
   border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.mv-library .memory-vault-item, .mv-library .pending-entry-item {
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--blue-border);
+  border-radius: 0;
   background: transparent;
   overflow-wrap: anywhere;
 }
-.mv-topics progress { width: 100%; height: 7px; accent-color: var(--blue-strong); }
-.mv-back-to-library, .mv-topic-filter { padding: 8px 12px; }
-.mv-memory-date { margin-inline-start: auto; color: var(--blue-muted); font-size: 12px; }
-.mv-library .memory-vault-list { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
-.mv-library .memory-vault-item { border: 1px solid var(--blue-border); background: var(--blue-card); box-shadow: none; }
-.mv-library .pending-entries-card { border: 1px solid var(--blue-border); background: var(--blue-card); }
+.mv-library .pending-entries-card { border: 0; background: transparent; padding-inline: 0; }
+.mv-library .pending-entry-actions button { min-height: 38px; }
