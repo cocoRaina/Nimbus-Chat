@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  fetchAutonomousWakeConfig,
+  saveAutonomousWakeConfig,
+  DEFAULT_WAKE_CONFIG,
+  type AutonomousWakeConfig,
+  type WakeProvider,
+} from '../../storage/autonomousWake'
+
+export default function WakeSettings({ className, title }: { className: string; title?: string }) {
+  const [wakeConfig, setWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
+  const [draftWakeConfig, setDraftWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
+  const [wakeStatus, setWakeStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
+  const [wakeError, setWakeError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setWakeStatus('loading')
+    void fetchAutonomousWakeConfig()
+      .then((cfg) => {
+        if (cancelled) return
+        setWakeConfig(cfg)
+        setDraftWakeConfig(cfg)
+        setWakeStatus('saved')
+      })
+      .catch(() => {
+        if (!cancelled) setWakeStatus('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const hasUnsavedWake =
+    draftWakeConfig.enabled !== wakeConfig.enabled ||
+    draftWakeConfig.wakeProvider !== wakeConfig.wakeProvider ||
+    draftWakeConfig.maxWakesPerDay !== wakeConfig.maxWakesPerDay
+
+  const handleSaveWake = useCallback(async () => {
+    setWakeStatus('saving')
+    setWakeError(null)
+    const res = await saveAutonomousWakeConfig(draftWakeConfig)
+    if (res.ok) {
+      setWakeConfig(draftWakeConfig)
+      setWakeStatus('saved')
+    } else {
+      setWakeStatus('error')
+      setWakeError(res.error ?? '保存失败')
+    }
+  }, [draftWakeConfig])
+
+  return (
+    <section className={className}>
+      {title && <h2>{title}</h2>}
+      <div className="settings-form">
+        {wakeStatus === 'loading' ? (
+          <span className="settings-hint">读取中…</span>
+        ) : (
+          <>
+            <div className="field-group">
+              <label htmlFor="wakeEnabled">自主唤醒</label>
+              <label className="toggle-control">
+                <input
+                  id="wakeEnabled"
+                  type="checkbox"
+                  checked={draftWakeConfig.enabled}
+                  onChange={(event) =>
+                    setDraftWakeConfig((c) => ({ ...c, enabled: event.target.checked }))
+                  }
+                />
+                <span>{draftWakeConfig.enabled ? '已开启' : '已关闭'}</span>
+              </label>
+            </div>
+
+            <label>唤醒走哪个站</label>
+            <div className="system-prompt-actions" role="radiogroup" aria-label="唤醒使用的 API">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={draftWakeConfig.wakeProvider === 'openrouter'}
+                className={draftWakeConfig.wakeProvider === 'openrouter' ? 'primary' : 'ghost'}
+                onClick={() =>
+                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'openrouter' as WakeProvider }))
+                }
+              >
+                OpenRouter
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={draftWakeConfig.wakeProvider === 'relay'}
+                className={draftWakeConfig.wakeProvider === 'relay' ? 'primary' : 'ghost'}
+                onClick={() =>
+                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'relay' as WakeProvider }))
+                }
+              >
+                中转（聊天用的站）
+              </button>
+            </div>
+            <span className="settings-hint">
+              选「中转」需先在 Supabase 存 <code>RELAY_BASE_URL</code> + <code>RELAY_API_KEY</code>（服务端任务读不到手机设置）。打不通自动回退 OpenRouter。
+            </span>
+
+            <label htmlFor="wakeMaxPerDay">每天最多唤醒次数 (1 - 12)</label>
+            <input
+              id="wakeMaxPerDay"
+              type="number"
+              min="1"
+              max="12"
+              step="1"
+              value={draftWakeConfig.maxWakesPerDay}
+              onChange={(event) => {
+                const n = Math.round(Number(event.target.value))
+                setDraftWakeConfig((c) => ({
+                  ...c,
+                  maxWakesPerDay: Number.isFinite(n) ? Math.max(1, Math.min(12, n)) : c.maxWakesPerDay,
+                }))
+              }}
+            />
+            <span className="settings-hint">
+              他还会在这个上限内自己决定隔几小时醒一次（1–8h）、深夜 0–8 点不醒、你在聊天时让路。
+            </span>
+
+            <div className="system-prompt-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void handleSaveWake()}
+                disabled={!hasUnsavedWake || wakeStatus === 'saving'}
+              >
+                {wakeStatus === 'saving' ? '保存中…' : '保存'}
+              </button>
+              {hasUnsavedWake ? <span className="system-prompt-status">有未保存修改</span> : null}
+              {!hasUnsavedWake && wakeStatus === 'saved' ? (
+                <span className="system-prompt-status">已保存</span>
+              ) : null}
+              {wakeStatus === 'error' ? (
+                <span className="field-error">{wakeError ?? '保存失败'}</span>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}

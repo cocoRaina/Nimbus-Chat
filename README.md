@@ -232,6 +232,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 | [src/components/DirectoryRow.tsx](src/components/DirectoryRow.tsx) | Life、设置和记忆侧栏通用入口 |
 | [src/navigation.tsx](src/navigation.tsx) | 底部导航、返回事件与滚动位置恢复 |
 | [src/pages/SettingsPage.tsx](src/pages/SettingsPage.tsx) | 分类设置与旧设置链接 |
+| [src/pages/settings/](src/pages/settings/) | 语音、天气、VPS 与通知、自主唤醒的表单和保存逻辑 |
 | [src/pages/MemoryReadingViews.tsx](src/pages/MemoryReadingViews.tsx) | 书签、摘要、召回与归档 |
 
 ---
