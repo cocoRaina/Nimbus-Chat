@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router-dom'
+import { saveMemoryBookmark } from '../storage/memoryBookmarks'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CSSProperties, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -682,6 +684,33 @@ const ChatPage = ({
     window.addEventListener('nimbus:backbutton', handler)
     return () => window.removeEventListener('nimbus:backbutton', handler)
   }, [showStickerTray, openHeaderMenu, openActionsId, openAttachMenu])
+  const [chatParams] = useSearchParams()
+  const savedMessageId = chatParams.get('message')
+  const scrolledToBookmark = useRef<string | null>(null)
+  const [bookmarkNotice, setBookmarkNotice] = useState('')
+  const [recallText, setRecallText] = useState('')
+  useEffect(() => {
+    if (!bookmarkNotice) return
+    const timer = window.setTimeout(() => setBookmarkNotice(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [bookmarkNotice])
+  useLayoutEffect(() => {
+    if (!savedMessageId || scrolledToBookmark.current === savedMessageId) return
+    const index = messages.findIndex((message) => message.id === savedMessageId)
+    if (index < 0) return
+    const required = messages.length - index
+    if (required > displayLimit) {
+      setDisplayLimit(required)
+      return
+    }
+    const anchor = document.getElementById('chat-message-' + savedMessageId)
+    const container = messagesRef.current
+    if (!anchor || !container) return
+    scrolledToBookmark.current = savedMessageId
+    nearBottomRef.current = false
+    container.scrollTop += anchor.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientHeight * 0.25
+  }, [displayLimit, messages, savedMessageId])
+
   const displayedMessages = useMemo(
     () => (messages.length > displayLimit ? messages.slice(-displayLimit) : messages),
     [messages, displayLimit],
@@ -1751,6 +1780,7 @@ const ChatPage = ({
     // Scroll only the messages container; never let scrollIntoView walk up to
     // window/body and push the sticky header off-screen on mobile.
     if (shouldJump) {
+      if (savedMessageId && messages.some((message) => message.id === savedMessageId)) return
       const saved = chatScrollPositions.get(session.id)
       if (saved) {
         nearBottomRef.current = false
@@ -1764,7 +1794,7 @@ const ChatPage = ({
       // 用户正在上面翻记录：不打断，浮出「回到最新」胶囊。
       setShowNewMsgPill(true)
     }
-  }, [messages.length, session.id, scrollToLatest])
+  }, [messages.length, session.id, scrollToLatest, savedMessageId])
 
   useEffect(() => {
     document.body.classList.add('chat-page-active')
@@ -2186,6 +2216,7 @@ const ChatPage = ({
             return (
               <Fragment key={message.id}>
                 {showSeparator ? <TimeSeparator timestamp={message.createdAt} /> : null}
+                {savedMessageId === message.id && <span id={'chat-message-' + message.id} className="chat-bookmark-anchor" aria-hidden="true" />}
                 <MessageRow
                   message={message}
                   groupWithPrevious={groupWithPrevious}
@@ -2568,6 +2599,11 @@ const ChatPage = ({
           </div>
         ) : null}
       </form>
+      {bookmarkNotice && <div className="chat-bookmark-notice" role="status">{bookmarkNotice}</div>}
+      <ConfirmDialog open={!!recallText} title="这轮召回" cancelLabel="" confirmLabel="关闭"
+        onCancel={() => setRecallText('')} onConfirm={() => setRecallText('')}>
+        <p className="chat-recall-text">{recallText}</p>
+      </ConfirmDialog>
       {openActionsId && actionsMenuPosition
         ? createPortal(
             <div className="msg-menu">
@@ -2635,6 +2671,18 @@ const ChatPage = ({
                     <button type="button" role="menuitem" onClick={() => handleCopy(message)}>
                       复制
                     </button>
+                    {!!message.content.trim() && !message.pending && !message.meta?.streaming && (
+                      <button type="button" role="menuitem" onClick={() => {
+                        setOpenActionsId(null)
+                        void saveMemoryBookmark(message).then(() => setBookmarkNotice('已保存到记忆书签'))
+                          .catch(() => setBookmarkNotice('书签保存失败，请稍后重试'))
+                      }}>留个记忆书签</button>
+                    )}
+                    {message.meta?.memoryRecall && <button type="button" role="menuitem" onClick={() => {
+                      setOpenActionsId(null)
+                      setBookmarkNotice('')
+                      setRecallText(message.meta?.memoryRecall ?? '')
+                    }}>查看这轮召回</button>}
                     <button type="button" role="menuitem" onClick={() => handleQuote(message)}>
                       引用
                     </button>

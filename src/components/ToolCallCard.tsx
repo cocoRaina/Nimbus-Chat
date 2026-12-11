@@ -10,6 +10,7 @@ type ToolCallRecord = {
 
 const TOOL_ICONS: Record<string, string> = {
   search_memory: '🔍',
+  memory_bookmark: '🔖',
   search_handoff: '📜',
   web_search: '🌐',
   add_memory: '📝',
@@ -51,6 +52,7 @@ const TOOL_ICONS: Record<string, string> = {
 
 const TOOL_LABELS: Record<string, string> = {
   search_memory: '搜索记忆',
+  memory_bookmark: '记忆书签',
   search_handoff: '搜交接信',
   web_search: '联网搜索',
   add_memory: '记下来',

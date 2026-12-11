@@ -1,3 +1,4 @@
+import { listMemoryBookmarks, saveMemoryBookmark } from './storage/memoryBookmarks'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -139,6 +140,7 @@ import { getDeviceState } from './storage/deviceState'
 import { runSandboxCode } from './storage/sandbox'
 import {
   TOOL_SEARCH_MEMORY,
+  TOOL_MEMORY_BOOKMARK,
   TOOL_SEARCH_HANDOFF,
   TOOL_WEB_SEARCH,
   TOOL_WEB_FETCH,
@@ -3009,6 +3011,7 @@ const App = () => {
             if (toolsEnabled) {
               requestBody.tools = [
                 TOOL_SEARCH_MEMORY,
+                TOOL_MEMORY_BOOKMARK,
                 TOOL_SEARCH_CHAT_HISTORY,
 TOOL_SEARCH_HANDOFF,
                 TOOL_WEB_SEARCH,
@@ -3415,7 +3418,21 @@ TOOL_SEARCH_HANDOFF,
                 let resultText: string
                 const toolStart = Date.now()
                 try {
-                  if (tc.function.name === 'search_memory' && supabase) {
+                  if (tc.function.name === 'memory_bookmark') {
+                    const args = JSON.parse(tc.function.arguments || '{}') as { action?: string; title?: string }
+                    if (args.action === 'list') {
+                      resultText = JSON.stringify((await listMemoryBookmarks()).slice(0, 12)
+                        .map(({ title, excerpt, created_at }) => ({ title, excerpt, created_at })))
+                    } else if (args.action === 'save') {
+                      const target = messagesRef.current.filter((message) =>
+                        message.sessionId === sessionId && message.role === 'user' && !!message.content.trim()).at(-1)
+                      if (!target) resultText = JSON.stringify({ ok: false, error: '没有可保存的用户消息' })
+                      else {
+                        await saveMemoryBookmark(target, typeof args.title === 'string' ? args.title : undefined)
+                        resultText = JSON.stringify({ ok: true })
+                      }
+                    } else resultText = JSON.stringify({ ok: false, error: '未知书签操作' })
+                  } else if (tc.function.name === 'search_memory' && supabase) {
                     let args: {
                       query?: string
                       count?: number
@@ -6373,6 +6390,7 @@ TOOL_SEARCH_HANDOFF,
                   MEMORY_EXTRACT_RECENT_MESSAGES,
                 )}
                 memoryExtractProvider={activeSettings.memoryExtractProvider}
+                summaryModel={activeSettings.memoryExtractModel?.trim() || defaultModelId}
               />
             </RequireAuth>
           }

@@ -44,6 +44,7 @@ type RecallRow = {
   title?: string | null
   content?: string | null
   created_at?: string | null
+  recall_path?: string
 }
 
 // 每条召回带上日期——不带的话小机的时间线是糊的:「她提过想去海边」分不清
@@ -96,7 +97,7 @@ export const fetchAutoRecall = async (query: string): Promise<string | null> => 
           : date
             ? `(${date}) `
             : ''
-      picked.push(`${tag}${snippet}`)
+      picked.push(`${row.recall_path === 'shared_tags' ? '[标签关联] ' : ''}${tag}${snippet}`)
     }
     const line = picked.length > 0 ? picked.join('；') : null
     logRecall({

@@ -25,6 +25,22 @@
 // 3. Add it to the `tools` array in the request body (search for
 //    `requestBody.tools = [`).
 
+export const TOOL_MEMORY_BOOKMARK = {
+  type: 'function' as const,
+  function: {
+    name: 'memory_bookmark',
+    description: 'Save the latest user message as a memory bookmark with a short title when it marks a meaningful moment, or list your recent bookmarks. Bookmarking preserves a link to the original conversation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['save', 'list'] },
+        title: { type: 'string', description: 'Short bookmark title for save' },
+      },
+      required: ['action'],
+    },
+  },
+}
+
 export const TOOL_SEARCH_MEMORY = {
   type: 'function' as const,
   function: {

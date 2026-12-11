@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { rankRelatedMemories, relationTags } from './related.ts'
 
 const SF_URL = 'https://api.siliconflow.cn/v1/embeddings'
 const MODEL = 'BAAI/bge-m3'
@@ -183,6 +184,31 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'RPC: ' + searchResult.error.message })
     }
 
+    const hits = searchResult.data ?? []
+    let results = hits
+    // Keep the first two direct hits. Only expand an unfiltered search across
+    // shared significant tags, and ignore the expansion if its lookup fails.
+    if (count >= 3 && hits.length >= 2 && !category && !filterTable && !filterTags && !filterAfter && !filterBefore) {
+      try {
+        const anchors = hits.slice(0, 3).filter((row: { source: string }) => row.source === 'memory')
+        const tags = [...new Set<string>(anchors.flatMap((row: { tags?: string[] }) => relationTags(row.tags)))].slice(0, 16)
+        if (tags.length) {
+          let relatedQuery = supabase.from('memories').select('id,category,content,tags,created_at')
+            .overlaps('tags', tags).order('created_at', { ascending: false }).limit(35)
+          if (payload.exclude_locked === true) relatedQuery = relatedQuery.eq('locked', false)
+          const related = await relatedQuery.abortSignal(AbortSignal.timeout(450))
+          if (!related.error) {
+            const neighbor = rankRelatedMemories(hits, related.data ?? [])[0]
+            if (neighbor) results = [
+              ...hits.slice(0, 2), { ...neighbor, source: 'memory', recall_path: 'shared_tags' }, ...hits.slice(2),
+            ].slice(0, count)
+          }
+        }
+      } catch {
+        // A failed relation lookup must not suppress the direct search results.
+      }
+    }
+
     // Fire-and-forget: bump access_count + last_accessed_at for returned memories.
     // Auto-recall hits count too — being surfaced IS being used.
     //
@@ -190,7 +216,7 @@ Deno.serve(async (req: Request) => {
     // ——`void supabase.rpc(...)` 从不触发 then()，请求根本不会发出。上线一个
     // 月全库 access_count 清一色为 0 就是这个原因。Promise.resolve() 强制
     // 启动请求；EdgeRuntime.waitUntil 让它在响应返回后跑完，不拖慢搜索。
-    const memoryIds = (searchResult.data ?? [])
+    const memoryIds = results
       .filter((r: { source?: string; id?: unknown }) => r.source === 'memory' && r.id != null)
       .map((r: { id: unknown }) => r.id)
     if (memoryIds.length > 0) {
@@ -205,10 +231,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (lean) {
-      return jsonResponse({ results: searchResult.data ?? [] })
+      return jsonResponse({ results })
     }
     return jsonResponse({
-      results: searchResult.data ?? [],
+      results,
       period_data: periodResult?.error ? [] : periodResult?.data ?? [],
       health_data: healthResult?.error ? [] : healthResult?.data ?? [],
     })
