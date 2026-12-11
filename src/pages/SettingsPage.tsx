@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { LocalNotifications } from '@capacitor/local-notifications'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -276,6 +278,39 @@ const SettingsPage = ({
   const [vpsUrl, setVpsUrl] = useState(() => getVpsUrl())
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
+  const [notificationTestStatus, setNotificationTestStatus] = useState('')
+  const [notificationTestBusy, setNotificationTestBusy] = useState(false)
+
+  async function testLockScreenNotification() {
+    setNotificationTestBusy(true)
+    setNotificationTestStatus('')
+    try {
+      const current = await LocalNotifications.checkPermissions()
+      const permission = current.display === 'granted' ? current : await LocalNotifications.requestPermissions()
+      if (permission.display !== 'granted') {
+        setNotificationTestStatus('通知权限未开启。请在系统设置里允许 Nimbus 发送通知后再试。')
+        return
+      }
+      const { exact_alarm } = await LocalNotifications.checkExactNotificationSetting()
+      await LocalNotifications.schedule({
+        notifications: [{
+          id: 2099,
+          title: 'Nimbus 锁屏通知测试',
+          body: '如果你看到这条通知，说明锁屏时可以收到本地通知。',
+          schedule: { at: new Date(Date.now() + 10_000), allowWhileIdle: true },
+          channelId: 'proactive',
+        }],
+      })
+      setNotificationTestStatus(exact_alarm === 'granted'
+        ? '已安排测试，请现在锁屏，约 10 秒后查看。'
+        : '已安排测试，请现在锁屏。系统未允许精确定时，通知可能晚于 10 秒。')
+    } catch {
+      setNotificationTestStatus('系统未能安排测试通知，请检查通知权限后重试。')
+    } finally {
+      setNotificationTestBusy(false)
+    }
+  }
+
   const [pushEnabled, setPushEnabled] = useState(() => isPushSubscribed())
   const [pushBusy, setPushBusy] = useState(false)
   const [wakeConfig, setWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
@@ -1096,6 +1131,7 @@ const SettingsPage = ({
       <div className="settings-page app-shell__content">
 
         {section === 'advanced' ? (
+          <>
           <nav className="settings-category-list" aria-label="高级设置分类">
             {advancedSections.map((key) => (
               <Link key={key} to={`/settings/preferences?section=${key}`}>
@@ -1103,6 +1139,17 @@ const SettingsPage = ({
               </Link>
             ))}
           </nav>
+          {Capacitor.getPlatform() === 'android' && (
+            <div className="settings-form">
+              <div className="system-prompt-actions">
+                <button type="button" className="ghost" disabled={notificationTestBusy} onClick={() => void testLockScreenNotification()}>
+                  {notificationTestBusy ? '安排中…' : '锁屏测试通知'}
+                </button>
+              </div>
+              {notificationTestStatus && <p className="settings-hint" role="status">{notificationTestStatus}</p>}
+            </div>
+          )}
+          </>
         ) : null}
       {section === 'appearance' ? (
       <section id="preferences-appearance" className="settings-section">
