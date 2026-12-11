@@ -6,7 +6,6 @@ import { App as CapacitorApp } from '@capacitor/app'
 const tabs = [
   { path: '/', label: 'Home', icon: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z' },
   { path: '/chat', label: 'Chat', icon: 'M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z' },
-  { path: '/studio', label: 'Studio', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9' },
   { path: '/life', label: 'Life', icon: 'M12 21v-9 M12 15C5 15 3 11 3 6c6 0 9 3 9 9z M12 12c0-6 4-9 9-9 0 6-3 9-9 9z' },
 ]
 
@@ -33,9 +32,8 @@ const scrollSelector = '[data-nimbus-scroll], .app-shell__content, .memory-vault
 
 export function AppNavigation({ enabled }: { enabled: boolean }) {
   const { pathname, search } = useLocation()
-  const studioConversation = pathname === '/studio' && new URLSearchParams(search).get('view') === 'chat'
   const secondaryFallback = ['/checkin', '/health-sync', '/memory-vault', '/usage', '/export', '/console', '/snacks'].includes(pathname)
-  const goBack = useAppBack(pathname.startsWith('/chat/') ? '/chats' : studioConversation ? '/studio' : secondaryFallback ? '/life' : '/')
+  const goBack = useAppBack(pathname.startsWith('/chat/') ? '/chats' : secondaryFallback ? '/life' : '/')
   const [keyboard, setKeyboard] = useState(false)
 
   useEffect(() => {
@@ -81,7 +79,7 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
   }, [])
 
   useLayoutEffect(() => {
-    if (pathname.startsWith('/chat/') || studioConversation) return
+    if (pathname.startsWith('/chat/')) return
     const key = pathname + search
     const identify = (element: Element) => {
       const nodes = Array.from(document.querySelectorAll(scrollSelector))
@@ -112,9 +110,9 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
       observer.disconnect()
       document.removeEventListener('scroll', capture, true)
     }
-  }, [pathname, search, studioConversation])
+  }, [pathname, search])
 
-  if (!enabled || !isTab(pathname) || studioConversation || keyboard) return null
+  if (!enabled || !isTab(pathname) || keyboard) return null
   return (
     <nav className="blue-tabbar" aria-label="主导航">
       {tabs.map(({ path, label, icon }) => (

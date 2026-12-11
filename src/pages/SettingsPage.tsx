@@ -110,8 +110,15 @@ const SettingsPage = ({
   const section = (Object.keys(titles) as (keyof typeof titles)[])
     .find((key) => key === params.get('section')) ?? 'advanced'
   const advancedSections = ['generation', 'compression', 'memory', 'wake', 'persona'] as const
-  const isAdvancedDetail = advancedSections.some((key) => key === section)
-  const goBack = useAppBack(isAdvancedDetail ? '/settings/preferences?section=advanced' : '/settings')
+  const backRoutes: Partial<Record<keyof typeof titles, string>> = {
+    models: '/settings/group/chat',
+    generation: '/settings/group/chat',
+    persona: '/settings/group/companion',
+    wake: '/settings/group/companion',
+    compression: '/memory-vault?view=summaries',
+    memory: '/memory-vault',
+  }
+  const goBack = useAppBack(backRoutes[section] ?? '/settings')
   const [searchTerm, setSearchTerm] = useState('')
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')

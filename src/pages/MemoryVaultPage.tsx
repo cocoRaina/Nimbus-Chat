@@ -27,6 +27,7 @@ import { getProviderConfig, type ProviderId } from '../storage/apiProvider'
 import { fetchAlbum, removeFromAlbum, type AlbumEntry } from '../storage/album'
 import { fetchToys, removeToy, type ToyEntry } from '../storage/toybox'
 import { fetchEssays, getEssayLockCode, type Essay } from '../storage/essays'
+import { DirectoryRow } from '../components/DirectoryRow'
 import ConfirmDialog from '../components/ConfirmDialog'
 import './MemoryVaultPage.css'
 // 玩具全屏播放层复用 ArtifactFrame 的样式（artifact-fullscreen 系列类）
@@ -50,6 +51,8 @@ const NAV: { key: Tab; label: string; title: string }[] = [
   { key: 'album', label: '相册', title: '相册' },
   { key: 'toybox', label: '玩具库', title: '玩具库' },
 ]
+
+const librarySections = ['overview', 'memories', 'review', 'bookmarks', 'summaries', 'recall'] as const
 
 const PAGE_SIZE = 20
 const DEFAULT_CATEGORY = '日常'
@@ -78,6 +81,16 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider, summaryModel }
   const goBack = useAppBack('/life')
   const [params, setParams] = useSearchParams()
   const activeNav = NAV.find(({ key }) => key === params.get('view')) ?? NAV[0]
+  const drawer = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const closeOnBack = (event: Event) => {
+      if (!drawer.current?.open) return
+      event.preventDefault()
+      drawer.current.close()
+    }
+    window.addEventListener('nimbus:drawerback', closeOnBack)
+    return () => window.removeEventListener('nimbus:drawerback', closeOnBack)
+  }, [])
   const tab = activeNav.key
   const isMemoryView = tab === 'overview' || tab === 'review' || tab === 'memories'
   const readingView = tab === 'bookmarks' || tab === 'summaries' || tab === 'recall' || tab === 'archive' ? tab : null
@@ -89,16 +102,31 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider, summaryModel }
       <header className="page-header-bar">
         <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">{isMemoryView ? 'Memory' : activeNav.title}</h1>
-        <span className="page-header-spacer" aria-hidden="true" />
+        {isMemoryView || readingView
+          ? <button type="button" className="page-back-btn" aria-label="打开记忆库栏目"
+              aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+              </svg>
+            </button>
+          : <span className="page-header-spacer" aria-hidden="true" />}
       </header>
       {isMemoryView || readingView ? <>
-        <nav className="mv-section-nav" aria-label="记忆库栏目">
-          {NAV.slice(0, 4).map(({ key, label }) => (
-            <button key={key} type="button" aria-pressed={tab === key} onClick={() => openView(key)}>
-              {label}
-            </button>
-          ))}
-        </nav>
+        <dialog ref={drawer} className="mv-drawer" aria-labelledby="mv-drawer-title"
+          onClick={(event) => { if (event.target === event.currentTarget) drawer.current?.close() }}>
+          <div className="mv-drawer-panel">
+            <header>
+              <h2 id="mv-drawer-title">记忆库</h2>
+              <button type="button" className="page-back-btn" aria-label="关闭记忆库栏目" onClick={() => drawer.current?.close()}>×</button>
+            </header>
+            <nav aria-label="记忆库栏目">
+              {librarySections.map((key) => <DirectoryRow key={key}
+                label={NAV.find((item) => item.key === key)!.label}
+                to={key === 'overview' ? '/memory-vault' : '/memory-vault?view=' + key}
+                current={tab === key} replace onClick={() => drawer.current?.close()} />)}
+            </nav>
+          </div>
+        </dialog>
         {isMemoryView && <MemoriesTab view={tab} openView={openView} topic={params.get('topic') ?? ''}
           memoryId={params.get('id')} coreOnly={params.get('filter') === 'core'} recentMessages={recentMessages}
           memoryExtractProvider={memoryExtractProvider} summaryModel={summaryModel} />}
@@ -739,6 +767,7 @@ const MemoriesTab = ({
       <button type="button" onClick={() => openView('bookmarks')}>记忆书签 <span aria-hidden="true">›</span></button>
       <button type="button" onClick={() => openView('summaries')}>会话摘要 <span aria-hidden="true">›</span></button>
       <button type="button" onClick={() => openView('archive')}>已归档 <span aria-hidden="true">›</span></button>
+      <DirectoryRow to="/settings/preferences?section=memory" label="自动记忆提取" />
       <button type="button" onClick={() => openView('diaries')}>日记 <span aria-hidden="true">›</span></button>
       <button type="button" onClick={() => openView('timeline')}>时间轴 <span aria-hidden="true">›</span></button>
       <button type="button" onClick={() => openView('letters')}>交接信 <span aria-hidden="true">›</span></button>

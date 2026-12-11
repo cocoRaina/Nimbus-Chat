@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
@@ -12,7 +11,7 @@ import './UsagePage.css'
 // ── Types ──────────────────────────────────────────────────────────────────
 
 type RangeKey = 'today' | 'week' | 'month' | 'all'
-type DiagTab = 'usage' | 'api' | 'compress' | 'memory'
+type DiagTab = 'usage' | 'api' | 'memory'
 type CheckStatus = 'idle' | 'running' | 'pass' | 'warn' | 'fail' | 'skip'
 
 type CheckResult = {
@@ -37,11 +36,10 @@ const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
 ]
 
 // 每个 tab 一个短名 + 一句「这页是干嘛的」——intro 显示在 tab 栏正下方，
-// 切到哪页就解释哪页，分类一眼懂（此前四个 tab 都叫「XX状态」，分不清）。
+// 切到哪页就解释哪页，分类一眼懂（此前各 tab 都叫「XX状态」，分不清）。
 const DIAG_TABS: Array<{ key: DiagTab; label: string; intro: string }> = [
   { key: 'usage', label: '用量', intro: 'token 花在哪、缓存帮你省了多少；底部可展开逐条明细和站子对账。' },
   { key: 'api', label: '渠道体检', intro: '给中转站做体检：通不通、缓存真不真、模型有没有被偷换。' },
-  { key: 'compress', label: '压缩', intro: '对话过长时会自动压缩，摘要正文可以在记忆库查看。' },
   { key: 'memory', label: '记忆', intro: '记忆管线的运行状态：每日摘要、每周睡眠巩固、每轮自动召回。记忆内容本身（看/确认/整理）在「记忆库」页面。' },
 ]
 
@@ -510,7 +508,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
 
   // 渠道体检页的历史数据加载（30 天）。抽成 callback：tab 首次进入自动加载，
   // 顶栏「刷新」手动重拉——原来体检页顶栏右侧是个空 spacer（用户吐槽的
-  // 「标题右边空空」），现在四个 tab 顶栏动作统一都是刷新。
+  // 「标题右边空空」），现在各 tab 顶栏动作统一都是刷新。
   const loadHistory = useCallback(async () => {
     if (!user) return
     setHistLoading(true)
@@ -798,12 +796,10 @@ const UsagePage = ({ user }: UsagePageProps) => {
 
   // ── Render header ──────────────────────────────────────────────────────
 
-  // 四个 tab 顶栏右侧统一是「刷新」——之前体检页放的是空 spacer，标题
+  // 各 tab 顶栏右侧统一是「刷新」——之前体检页放的是空 spacer，标题
   // 右边空一块看着像坏了。
   const headerRight = activeTab === 'usage'
     ? <button type="button" className="ghost" onClick={() => void loadUsageData()} disabled={loading}>{loading ? '刷新中…' : '刷新'}</button>
-    : activeTab === 'compress'
-    ? <span className="page-header-spacer" aria-hidden="true" />
     : activeTab === 'memory'
     ? <button type="button" className="ghost" onClick={() => void loadMemoryStatus()} disabled={memoryLoading}>{memoryLoading ? '刷新中…' : '刷新'}</button>
     : <button type="button" className="ghost" onClick={() => void loadHistory()} disabled={histLoading}>{histLoading ? '刷新中…' : '刷新'}</button>
@@ -899,7 +895,7 @@ const UsagePage = ({ user }: UsagePageProps) => {
                 {keepaliveStatus.latestCompressFail
                   ? ` · ${new Date(keepaliveStatus.latestCompressFail.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`
                   : ''}
-                ——去「设置 → 上下文压缩」检查 Summarizer 提供商/模型/key。
+                ——去「记忆库 → 摘要 → 摘要设置」检查 Summarizer 提供商/模型/key。
               </p>
             )}
           </div>
@@ -1334,17 +1330,6 @@ const UsagePage = ({ user }: UsagePageProps) => {
         </div>
       )}
 
-      {/* ── Tab 3: Compression status ───────────────────────────────────── */}
-      {activeTab === 'compress' && (
-        <div className="diag-panel">
-          <section className="usage-section">
-            <h3>会话压缩</h3>
-            <Link to="/memory-vault?view=summaries&kind=compression">去记忆库看会话压缩摘要 ›</Link>
-          </section>
-        </div>
-      )}
-
-      {/* ── Tab 4: Memory status ───────────────────────────────────────── */}
       {activeTab === 'memory' && (
         <div className="diag-panel">
           {memoryError ? <p className="usage-error">{memoryError}</p> : null}
@@ -1401,10 +1386,6 @@ const UsagePage = ({ user }: UsagePageProps) => {
                 ))}
               </div>
             )}
-          </section>
-
-          <section className="usage-section">
-            <Link to="/memory-vault?view=summaries&kind=daily">去记忆库看每日会话摘要 ›</Link>
           </section>
 
           <section className="usage-section">

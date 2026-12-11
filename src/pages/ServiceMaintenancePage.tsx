@@ -1,3 +1,7 @@
+import { useAppBack } from '../navigation'
+import { supabase } from '../supabase/client'
+import { getVpsUrl } from '../storage/vpsConfig'
+import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'
 import { useEffect, useRef, useState } from 'react'
 
 type Report = {
@@ -7,9 +11,30 @@ type Report = {
   ports: Record<'80' | '443' | '3000', boolean | null>
 }
 
-export default function StudioMaintenance({ request }: {
-  request: (signal: AbortSignal, resource: string, body?: object) => Promise<Response>
-}) {
+async function request(signal: AbortSignal, resource: string, body?: object) {
+  const base = getVpsUrl()
+  if (!base || new URL(base).protocol !== 'https:') throw new Error('请先配置 HTTPS 的 VPS 地址。')
+  const { data } = await supabase?.auth.getSession() ?? {}
+  if (!data?.session?.access_token) throw new Error('请重新登录 Nimbus。')
+  const endpoint = base.replace(/\/$/, '') + '/api/' + resource
+  const options = {
+    method: body ? 'POST' : 'GET',
+    signal,
+    headers: { Authorization: 'Bearer ' + data.session.access_token, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  }
+  const response = isNativeStreamAvailable()
+    ? await nativeStreamFetchOrThrow(endpoint, { ...options, rejectRedirects: true }, 45_000)
+    : await fetch(endpoint, { ...options, redirect: 'error' })
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}))
+    throw new Error(typeof result.error === 'string' ? result.error : '无法读取 VPS 状态。')
+  }
+  return response
+}
+
+export default function ServiceMaintenancePage() {
+  const goBack = useAppBack('/settings/group/services')
   const active = useRef<AbortController | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [busy, setBusy] = useState(false)
@@ -42,8 +67,12 @@ export default function StudioMaintenance({ request }: {
     }
   }
 
-  return <details className="studio-stat studio-maintenance">
-    <summary><strong>VPS 急救</strong></summary>
+  return <main className="blue-page blue-simple blue-settings">
+    <header className="blue-page-heading blue-simple-heading">
+      <button className="blue-small-control" type="button" aria-label="返回" onClick={goBack}>‹</button>
+      <h1>服务维护</h1>
+    </header>
+    <section className="blue-surface service-maintenance">
     <button className="ghost" type="button" disabled={busy} onClick={() => void run()}>检查服务与端口</button>
     {report && <>
       <dl>
@@ -54,7 +83,7 @@ export default function StudioMaintenance({ request }: {
         </div>)}
       </dl>
       <small>检查于 {new Date(report.checkedAt).toLocaleTimeString()}</small>
-      <div className="studio-maintenance-buttons">
+      <div className="service-maintenance-buttons">
         {!report.gateway && <button className="ghost" type="button" disabled={busy} onClick={() => {
           if (window.confirm('尝试恢复 Nimbus API？若仍无健康响应，将通过 PM2 重启并复查。')) {
             void run('recover-nimbus')
@@ -67,5 +96,6 @@ export default function StudioMaintenance({ request }: {
     </>}
     {busy && <p role="status">正在处理…</p>}
     {message && <p role="status">{message}</p>}
-  </details>
+    </section>
+  </main>
 }

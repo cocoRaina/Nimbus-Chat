@@ -1,3 +1,4 @@
+import { DirectoryRow } from '../components/DirectoryRow'
 import { useSearchParams } from 'react-router-dom'
 import { saveMemoryBookmark } from '../storage/memoryBookmarks'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -2040,6 +2041,8 @@ const ChatPage = ({
                   ref={headerMenuPortalRef}
                   style={{ top: `${headerMenuPosition.top}px`, right: `${headerMenuPosition.right}px` }}
                 >
+                  <DirectoryRow label="模型与 API 连接" to="/settings/preferences?section=models"
+                    onClick={() => setOpenHeaderMenu(false)} />
                   <label className="header-menu-toggle">
                     <input
                       type="checkbox"

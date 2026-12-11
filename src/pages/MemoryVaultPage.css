@@ -751,27 +751,6 @@
   cursor: default;
 }
 
-.mv-section-nav {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  width: min(100%, 640px);
-}
-.mv-section-nav button {
-  min-height: 42px;
-  padding: 4px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--blue-card);
-  color: var(--blue-ink);
-  font: inherit;
-  font-size: .86rem;
-  cursor: pointer;
-}
-.mv-section-nav button[aria-pressed="true"] {
-  background: var(--blue-light);
-  font-weight: 650;
-}
 :is(.pending-entries-card, .auto-extract-card) summary {
   cursor: pointer;
   font-weight: 650;
@@ -1005,15 +984,6 @@
 .essays-lock-input--err { border-color: #e05a7a; }
 
 .mv-library { background: var(--blue-bg, #f5f8fc); }
-.mv-library .mv-section-nav {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-bottom: 1px solid var(--blue-border);
-}
-.mv-library .mv-section-nav button { background: transparent; border-radius: 0; }
-.mv-library .mv-section-nav button[aria-pressed="true"] {
-  background: transparent;
-  box-shadow: inset 0 -2px var(--blue-strong);
-}
 .mv-overview {
   width: min(100%, 640px);
   display: grid;
@@ -1099,7 +1069,6 @@
 .mv-library .pending-entries-card { border: 0; background: transparent; padding-inline: 0; }
 .mv-library .pending-entry-actions button { min-height: 38px; }
 
-.mv-library .mv-section-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mv-reading { width: min(100%, 640px); }
 .mv-reading > :is(article, details) { padding: 12px 0; border-bottom: 1px solid var(--blue-border); }
 .mv-reading :is(h2, summary) { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
@@ -1140,3 +1109,24 @@
   cursor: pointer;
 }
 .mv-summary-switch button[aria-pressed="true"] { background: var(--blue-light); font-weight: 650; }
+
+.mv-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  width: min(78vw, 310px);
+  height: 100%;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  color: var(--blue-ink);
+  background: var(--blue-bg);
+}
+.mv-drawer::backdrop { background: rgb(31 54 79 / 25%); }
+.mv-drawer-panel {
+  min-height: 100%;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+.mv-drawer-panel header { display: flex; align-items: center; justify-content: space-between; }
+.mv-drawer-panel h2 { font-size: 1.15rem; }
+.mv-drawer-panel .blue-directory-row[aria-current="page"] { background: var(--blue-card); font-weight: 650; }
