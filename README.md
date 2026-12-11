@@ -2,7 +2,7 @@
 
 自托管的私人 AI 陪伴 App —— 一个能记住你、写日记、主动给你发消息的 Claude。
 
-基于 [Nibble-Chat](https://github.com/chuan-101/Nibble-Chat)（感谢串串老师 🙏）二次开发。**数据完全存在你自己的 Supabase 里，本项目不提供任何公共后端。**
+基于 [Nibble-Chat](https://github.com/chuan-101/Nibble-Chat)（感谢串串老师 🙏）二次开发。**聊天和记忆等云端数据保存在你自己的 Supabase，部分设备配置和个性化资源保存在本地。项目需要自建后端。**
 
 - 前端：React + Vite → **GitHub Pages PWA** + **Android APK**（Capacitor）
 - 后端：你自己的 **Supabase**（数据库 + Auth + Edge Functions）
@@ -12,20 +12,13 @@
 
 ---
 
-## Studio 手机工作台
+## Blue Hour 界面
 
-在手机浏览器或 Android App 打开底部的 **Studio**，用已配置的站点账号登录即可巡检。Studio 需要部署自己的 VPS 服务，并在应用中配置 VPS 地址。
+- **Home**：四列小组件桌面，支持自定义首页布局、壁纸、头像和纪念日。
+- **Chat**：打开最近会话，从会话列表切换对话。保留流式回复、折叠思考和工具卡片。
+- **Life**：从日常、收藏、回忆三个分组进入打卡、健康、朋友圈、相册、玩具库、随笔、记忆库、日记、交接信和时间轴。右上角齿轮打开设置。
 
-- **查看巡检**可以看到最近一次快照，包括内存、根磁盘、平均负载和服务在线状态。**VPS 急救**可以主动检查服务与端口。
-- **VPS 急救**走独立维修服务。VPS、Nginx 和登录验证仍可用时，即使 Nimbus API 无响应，也可以在确认后尝试恢复 Nimbus API，或在配置检查通过后重载 Nginx。整台 VPS 失联或 HTTPS 入口不可用时，需从云控制台恢复。
-- **在聊天里排障**可以从首页直接发送任务，再在发送框旁选择「小 G」或「三方协作」。小 G 使用 Codex 的模型选择，小机使用服务端配置的模型。
-- **审阅代码改动**时，小 G 在只读工作区提出补丁。GitHub 集成启用后，可在对应回复下预览差异，经确认创建草稿 PR，再到 GitHub 审阅和合并。
-
-| 改动 | 提交 |
-| --- | --- |
-| 独立维修服务与手机入口 | [`ed81aa7`](https://github.com/cocoRaina/Nimbus-Chat/commit/ed81aa7043e2f5b1b491518ae72f60aa0024de4f) |
-| 聊天内预览差异和创建草稿 PR | [`9fcceff`](https://github.com/cocoRaina/Nimbus-Chat/commit/9fcceff4bfc040719b3cde590444097575fd8683) |
-| Studio 首页、巡检与急救按钮、聊天模式切换 | [`19b8e8c`](https://github.com/cocoRaina/Nimbus-Chat/commit/19b8e8cad879b7b157002ff24a34e48967e7396f) |
+**VPS 维护**在 **Life → 设置 → 服务与诊断**。配置 HTTPS 地址后可检查服务与端口。如果 VPS 的 HTTPS 入口仍可访问，可在确认后尝试恢复 Nimbus API 或在配置检查通过后重载 Nginx。
 
 ---
 
@@ -46,7 +39,7 @@
 
 ### 1. 创建 Supabase 项目
 
-[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 启用扩展：`vector`、`pg_trgm`、`pg_net`、`pg_cron`。
+[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表及其用户级访问策略由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。
 
 ### 2. 部署 Web 版
 
@@ -69,10 +62,12 @@ push main → Actions 自动部署 Pages + Edge Functions。
 
 **前提**：Node 20（Pages）/ Node 22（APK），JDK 21 + Android SDK API 36（APK）
 
+在项目根目录创建 `.env.local`，填写 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`。
+
 ```bash
 npm ci
-cp .env.example .env   # 填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
 npm run dev            # Vite dev server
+npm run build          # TypeScript 检查与 Vite 生产构建
 ```
 
 APK 本地构建：
@@ -98,7 +93,7 @@ cd android && ./gradlew assembleDebug
 ### 🔌 多 LLM 提供商
 - **OpenRouter**（主），走 BYOK 或 OR 账户
 - **任意 OpenAI 兼容中转站**（备用，从 base URL 自动派生显示名，例如 "treegpt" / "msuicode"）
-- 设置页 →「模型 & API · 密钥」板块顶部一键切换；可存多套中转「预设」一键切换
+- 设置 → 聊天 → 模型与 API 切换；可存多套中转「预设」一键切换
 - 压缩 summarizer 可独立选 provider（聊天走中转，摘要走 OR 免费模型）
 
 ### 🧠 记忆系统 + 自动提取（Claude 的"灵魂"）
@@ -106,6 +101,8 @@ cd android && ./gradlew assembleDebug
 
 **访问追踪**：每次 `search_memory` 命中的 memory 条目会 fire-and-forget 更新 `access_count` + `last_accessed_at`；自动提取时发现重复同样强化原条目（而非新建副本）。`check_memory_health` 工具可扫描长期未被召回的休眠记忆，让 Claude 决定归档还是保留。
 → 详见 [docs/features/memory.md](docs/features/memory.md)
+
+**记忆书签**：长按聊天消息，选择「留个记忆书签」。模型支持工具调用时，小机也能在聊天中用 `memory_bookmark` 收藏当前会话最近一条有正文的用户消息，或查看最近的书签。打开 **Life → 记忆库 → 侧栏 → 书签** 可以改名、移除或跳回原会话。
 
 ### 🛠️ Claude 工具（共 62 个 + MCP 动态工具）
 
@@ -171,8 +168,9 @@ Claude 能给你**放指定的歌**：`play_music` 走 `netease_search` Edge Fun
 自动从手机健康数据拉近三天的步数 / 睡眠（含深/浅/REM 分段）/ 心率 / 静息心率 / 血氧，写进 `health_data` 给 Claude。仅 APK，走 `@capgo/capacitor-health`（read-only）。睡眠分段来自每个 session 的 `stages[]` 数组，而非父 session 的 `sleepState`。
 → 详见 [docs/features/health-sync.md](docs/features/health-sync.md)
 
-### 🏠 主页 Dashboard（仿 Claire&Claude）
-App 内部首页：单页卡片流 + **底部 5 键 Tab 栏**（Home / Memory / Chat 中间凸起 FAB / Health / Other）。hero 卡（双头像 + 心电图 + Claude & Wren）+ 每日打卡 + 今日天气/今日心情双卡（心情读 `autonomous_state`，点跳 Moments Mood tab）+ 沈暮今天动态卡 + 重要的日子倒数（本地存）。☰ 进编辑模式（加组件 / 排列 / 编辑重要日子 / 换背景图）。底部 Tab 栏走 `createPortal` 到 body 避开 app-shell transform。
+### 🏠 首页小组件
+
+在 **设置 → 外观** 可换壁纸、编辑首页组件和纪念日。首页支持多页布局和不同大小的小组件。
 → 详见 [docs/features/widgets.md](docs/features/widgets.md)
 
 ### 💗 每日心情（双向）
@@ -196,7 +194,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 → 详见 [docs/features/voice-call.md](docs/features/voice-call.md)
 
 ### 🧸 Artifact 小玩具
-小机会写代码哄你：聊天里用 ```html 输出的自包含页面直接渲染成**能玩的互动小玩具**（沙箱 iframe，可全屏）——小游戏、贺卡动画、倒计时、抽签转盘，想哄你开心时它自己就会做。零配置零成本，安全跑在无数据访问的沙箱里。喜欢的长按「收进**玩具库**」（记忆库 → 🧸）永久保存、随时翻出来玩。
+小机会写代码哄你：聊天里用 ```html 输出的自包含页面直接渲染成**能玩的互动小玩具**（沙箱 iframe，可全屏）——小游戏、贺卡动画、倒计时、抽签转盘，想哄你开心时它自己就会做。零配置零成本，安全跑在无数据访问的沙箱里。喜欢的长按「收进**玩具库**」（Life → 玩具库）永久保存、随时翻出来玩。
 → 详见 [docs/features/artifacts.md](docs/features/artifacts.md)
 
 ### 😊 表情回应（Telegram 式 React）
@@ -210,71 +208,31 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 
 ---
 
-## ⚙️ 设置页面详解
+## ⚙️ 设置与页面入口
 
-设置页面（`/settings`）有 10 个可折叠区域，所有设置实时保存到 Supabase `user_settings` 表或本地 localStorage。
+**Life → 设置**打开 Profile。顶部可更换你和沈暮的头像，下面是六类设置。点进分类即可编辑：
 
-### 🖼️ 头像
-可折叠区域，上传两个头像：
-- **我的头像**（kitten）— 显示在 Moments 帖子旁
-- **Claude 头像** — 显示在 Claude 帖子旁及聊天 header
+| 分类 | 内容 |
+| --- | --- |
+| 外观 | 首页壁纸、布局、纪念日、天气配置 |
+| 聊天 | 供应商与 API、模型库、生成与思考 |
+| 语音与通话 | 语音条、供应商、语音模型、通话与勿扰 |
+| 小机 | 人设、主页与朋友圈文案、自主唤醒 |
+| 数据 | 导出选中的数据模块，支持 Markdown、JSON 和 TXT |
+| 服务与诊断 | VPS、通知和服务维护，另有用量与诊断、Console 入口 |
 
-头像压缩为 256px JPEG 后存 IndexedDB，不上传服务器。
+**记忆库**默认打开概览，右上角侧栏切换全部记忆、待审核、书签、摘要和召回。已归档和自动记忆提取从概览进入。**摘要**页可切换每日摘要与会话压缩。会话压缩按会话折叠，齿轮进入压缩配置。**召回**按时间显示相关记忆，可返回原消息。
 
-### 🔑 模型 & API · 密钥（原「OpenRouter API Key」+「中转站 API Key」合并）
-顶部先选提供商，只显示所选那家的输入框：
-- **Provider 切换** — OpenRouter ↔ 中转站（treegpt 等）一键全局切换。状态提示按当前「API 格式」显示缓存情况：**选 Anthropic 兼容 → 走原生 `/v1/messages`，OR 和中转都有 prompt cache（省 ~90%）**；OpenAI 兼容 → 无原生缓存
-- **OpenRouter**：API Key（`sk-or-v1-...`）+ API 格式
-- **中转站**：Base URL（如 `https://api.treegpt.cc`，从 hostname 自动派生显示名）+ API Key + API 格式 + 中转预设（存多套一键切换）+ 渠道自愈记录
-- 所有 Key 仅存本地 localStorage、不上传
+### 前端代码入口
 
-### ⚙️ 模型库
-（Provider 切换 + API 格式已挪到上面「模型 & API · 密钥」板块）
-- **默认模型** — 从当前 provider 已启用模型里选，新会话自动用这个
-- **模型目录搜索** — 搜当前 provider 的模型目录，启用/停用。工具迭代轮次也命中历史缓存（标 BP1 + 最后一条 user + 全迭代统一 thinking + 跨迭代回传 thinking block content & signature，详见 [caching.md](docs/caching.md)）
-
-默认启用：`openrouter/auto`
-
-### 🎛️ 生成 & 思考（原「生成参数」+「思考链」合并）
-- **温度** — 默认 0.7，范围 0 - 2
-- **Top P** — 默认 0.9，范围 0 - 1
-- **最大 tokens** — 默认 1024，范围 32 - 4000
-- **日常聊天思考链**（默认 ✅ 开）— 控制是否请求 reasoning/thinking chain
-- **高触发 Thinking**（默认 ❌ 关）— 仅 GPT-5.x 生效，更积极触发思考（更慢更耗费）
-
-### 🧩 上下文压缩
-- **压缩开关**（默认 ✅ 开）— 总开关
-- **触发比例**（默认 0.65）— 历史 token 占上下文窗口比例超过此值时触发。**模型支持工具时上限自动收紧到 0.35**（缩小绝对体量；其原"工具迭代全价重读"的理由在 2026-06 缓存修正后已部分失效，阈值可后续放宽，见 [caching.md](docs/caching.md)）
-- **保留最近消息数**（默认 20）— 压缩时保留最近 N 条不动，只摘要更早的
-- **Summarizer Provider**（默认 OpenRouter）— 可以让摘要走 OR（便宜模型），聊天走中转
-- **Summarizer Model**（默认 `deepseek/deepseek-chat-v3.1`）— DeepSeek 中文摘要稳定，OR 上自带 prompt cache
-
-### 🌙 自主唤醒
-她不在时自己醒来过日子的后台开关（写服务端 `autonomous_state`，装新 APK 后 App 里可控）：
-- **开关** — 总开关 `enabled`
-- **站子选择** — 唤醒走 OpenRouter 还是中转（`wake_provider`）。选中转要在 Supabase 后台存 `RELAY_BASE_URL`/`RELAY_API_KEY` 密钥（cron 没有客户端在场、读不到手机 localStorage），缺失/打不通自动回退 OR
-- **每天最多唤醒次数** — `max_wakes_per_day`（1–12，默认 6）
-
-### 📝 人设 & 主页文案（原「系统提示词」+「我的主页」+「TA的主页」合并）
-- **系统提示词** — 全局 system prompt。空 = 用模型默认行为
-- **我的主页** — "我的主页"（朋友圈）发帖时的 AI 行为叠加层
-- **TA 的主页** — 发帖风格（Claude 发帖的文风）+ 回复风格（Claude 回复的语气与长度）
-
----
-
-## 📱 页面一览
-
-- **首页 Dashboard** `/` — 仿 Claire&Claude 的单页卡片流 + **底部 5 键 Tab 栏**（Home / Memory / Chat 中间凸起 FAB / Health / Other 抽屉）。hero 卡（双头像 + 心电图 + 心，标题 Claude & Wren）+ 每日打卡 + **今日天气/今日心情** 双卡 + **沈暮今天** 动态卡 + **重要的日子** 倒数。☰ 进编辑模式（加组件 / 排列 / 编辑重要日子 / 上传主页背景图）
-- **聊天** `/chat/:id` — LINE 风格主聊天界面，工具循环 + 流式 + 懒加载
-- **设置** `/settings` — 10 个折叠区（详见上方）
-- **记忆库** `/memory-vault` — 多 tab（记忆 / 日记 / 交接信 / 时间轴 / **随笔** / 相册 / 玩具库）各自独立搜索 + 分页（20 条/页）+ 内联编辑；记忆 tab 有来源筛选 / 🔒 锁定 / token 预算提示；时间轴有重要程度筛选；**随笔** = 沈暮的随笔本（只读，整本四位码锁、码由它自己设）
-- **Moments** `/snacks` — 合并动态，两个 tab：**Posts**（你和 Claude 的帖子统一按时间倒序，每条显示作者 Wren / Claude）+ **Mood**（每日心情：你和沈暮各记一条当天心情、按天成表彼此都看得到，纯文字）
-- **检测中心** `/usage` — 三个 tab：**用量统计**（按 provider / 按会话排行 + 缓存命中率）、**API 检测**（连通性/延迟 + 缓存字段透传 + 模型核验金丝雀探针，外加近 30 天 Claude 缓存健康历史分析）、**压缩状态**（只读 `compression_cache`：活跃摘要列表 + 近期 token 用量，零花费）
-- **健康同步** `/health-sync` — Health Connect → `health_data`（同步状态卡 + 今日体征 grid）、屏幕时间、经期跟踪。APK 限定
-- **每日打卡** `/checkin` — 连续打卡 streak + 月历
-- **数据导出** `/export` — Markdown/JSON/TXT 格式导出聊天 + 记忆 + 打卡
-- **首页布局** `/home-layout` — 编辑首页小组件排列
-- **登录** `/auth` — 邮箱 OTP 登录（Supabase Auth）
+| 文件 | 用途 |
+| --- | --- |
+| [src/styles/ui.css](src/styles/ui.css) | Blue Hour 色板、字体、圆角和尺寸变量 |
+| [src/styles/blueHour.css](src/styles/blueHour.css) | 共享卡片、列表行和主导航样式 |
+| [src/components/DirectoryRow.tsx](src/components/DirectoryRow.tsx) | Life、设置和记忆侧栏通用入口 |
+| [src/navigation.tsx](src/navigation.tsx) | 底部导航、返回事件与滚动位置恢复 |
+| [src/pages/SettingsPage.tsx](src/pages/SettingsPage.tsx) | 分类设置与旧设置链接 |
+| [src/pages/MemoryReadingViews.tsx](src/pages/MemoryReadingViews.tsx) | 书签、摘要、召回与归档 |
 
 ---
 
@@ -335,7 +293,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 - `pg_cron` — 定时任务扩展（活跃 job：`cache_keepalive` 缓存保活 + `proactive_dispatch` 预约主动消息派发，均 */5；`autonomous_wake` 自主唤醒；FCM 推送、自发主动消息均已移除）
 
 关键表 schema：
-- 全量 schema 在 `supabase/init.sql`（已和线上对齐）
+- 基础 schema 在 `supabase/init.sql`
 - 增量改动在 `supabase/migrations/*.sql`
 - 记忆/工具相关表（memories、memories_archive、diaries、handoff_letters、timeline、朋友圈…）+ `compression_cache` 是**单租户开放 RLS**（`USING (true) WITH CHECK (true)`，by design 因为本项目一个账号自己用）
 
@@ -456,12 +414,12 @@ src/
 │   └── LocalAvatar.tsx        # 头像上传（SettingsPage 可折叠头像区，存 IndexedDB，256px JPEG 压缩）
 ├── pages/
 │   ├── ChatPage.tsx           # 聊天：MessageRow memo + 时间分隔 + 懒加载 + 工具卡片
-│   ├── SettingsPage.tsx       # 10 个折叠区（API/模型/参数/思考链/压缩/提示词...）
+│   ├── SettingsPage.tsx       # 分类设置、模型与 API、压缩与记忆提取配置
 │   ├── MemoryVaultPage.tsx    # 记忆库多 tab（记忆/日记/交接信/时间轴/随笔/相册/玩具库，内联编辑 + 分页；随笔=沈暮随笔本，四位码锁）
-│   ├── UsagePage.tsx          # 检测中心：用量统计 / API检测（探针+历史缓存分析）/ 压缩状态（只读零花费）
+│   ├── UsagePage.tsx          # 用量统计、API 检测和记忆诊断
 │   ├── MyHomePage.tsx         # 我的主页（朋友圈）
 │   ├── AssistantHomePage.tsx  # TA 的主页（对镜版，已不挂路由——Moments 合并了双方朋友圈）
-│   ├── HomePage.tsx           # 首页 dashboard：仿 Claire&Claude 卡片流 + 底部 5 键 Tab 栏（portal）+ 编辑模式
+│   ├── HomePage.tsx           # 首页小组件桌面与布局编辑
 │   ├── HomeLayoutSettingsPage.tsx  # /home-layout 深度编辑
 │   ├── HealthSyncPage.tsx     # 健康综合页：同步 + 今日体征 + 屏幕时间 + 经期 + 诊断工具
 │   ├── ExportPage.tsx         # 数据导出

@@ -571,7 +571,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
   const homePreferences = isSettingsPage && <>
     {notice && <p className="home-notice" role="status">{notice}</p>}
 
-    <section className="glass-card home-settings-card">
+    <section className={mode === "appearance" ? "blue-panel home-settings-card" : "glass-card home-settings-card"}>
       <h2 className="home-settings-title">首页壁纸</h2>
       <div className="home-wallpaper-preview">
         {backgroundImageUrl ? <img src={backgroundImageUrl} alt="当前首页壁纸预览" /> : <span>Blue Hour</span>}
@@ -591,7 +591,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
       编辑首页组件 <span aria-hidden="true">›</span>
     </Link>
 
-    <section className="glass-card home-settings-card">
+    <section className={mode === "appearance" ? "blue-panel home-settings-card" : "glass-card home-settings-card"}>
       <h2 className="home-settings-title ui-title">在一起时间</h2>
       <label className="together-input">
         <span>起始日期</span>
@@ -603,7 +603,7 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
       </label>
     </section>
 
-    <section className="glass-card home-settings-card">
+    <section className={mode === "appearance" ? "blue-panel home-settings-card" : "glass-card home-settings-card"}>
       <h2 className="home-settings-title ui-title">重要的日子</h2>
       {importantDates.length === 0 ? (
         <p className="impdate-empty">还没有——点下面添加，会在首页倒数。</p>

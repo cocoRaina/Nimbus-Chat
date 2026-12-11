@@ -117,57 +117,6 @@
   font-size: 12px;
 }
 
-.settings-page .collapse-header {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  border: none;
-  border-radius: 0;
-  min-height: 56px;
-  padding: 14px;
-  text-align: left;
-  transition: background-color 0.2s ease;
-  position: relative;
-}
-
-.settings-page .collapse-header::before,
-.settings-page .collapse-header::after {
-  background: none !important;
-}
-
-.settings-page .collapse-header[aria-expanded='false']:hover {
-  background: rgba(244, 248, 252, 0.5);
-}
-
-.settings-page .settings-section + .settings-section .collapse-header {
-  border-top: 1px solid rgba(88, 104, 120, 0.08);
-}
-
-.settings-page .settings-section .collapse-header[aria-expanded='true']::after {
-  display: none;
-}
-
-.settings-page .collapse-header .section-title {
-  flex: 1;
-}
-
-.collapse-indicator {
-  color: rgba(88, 104, 120, 0.4);
-  font-size: 24px;
-  line-height: 1;
-  transform: rotate(0deg);
-  transition: transform 0.2s ease;
-}
-
-.settings-page .collapse-header[aria-expanded='true'] .collapse-indicator {
-  transform: rotate(90deg);
-}
-
 .nested-prompt-title {
   margin-top: 8px;
 }
@@ -616,29 +565,27 @@
   max-width: 580px;
   margin-inline: auto;
 }
-.settings-group .settings-section + .settings-section { border-top: 1px solid var(--blue-border); padding-top: 18px; }
 .settings-group :is(.settings-section, .service-maintenance) h2 {
   margin: 0 0 12px;
   font: 650 16px/1.4 var(--font-sans);
   color: var(--blue-ink);
 }
 .settings-group .home-preferences { padding-block: 0; }
-.settings-group :is(.home-settings-card, .home-preferences-link, .service-maintenance, .settings-inline-export .export-card) {
+.settings-group .home-preferences-link {
+  min-height: 44px;
+  padding: 0 0 16px;
   border: 0;
+  border-bottom: 1px solid var(--blue-border);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  padding: 0 0 16px;
-  border-bottom: 1px solid var(--blue-border);
 }
-.settings-group .home-preferences-link { min-height: 44px; }
-
-.settings-group .settings-page > .settings-section,
-.settings-group .home-settings-card,
-.settings-group .service-maintenance {
-  padding: 14px;
-  border: 1px solid var(--blue-border);
-  border-radius: 16px;
-  background: var(--blue-card);
+.settings-group :is(.settings-section, .home-settings-card, .service-maintenance) {
+  padding: var(--blue-card-padding);
 }
-.settings-group .settings-inline-export .export-card { padding-bottom: 0; border: 0; }
+.settings-inline-export .export-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}

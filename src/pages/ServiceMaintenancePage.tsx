@@ -67,7 +67,7 @@ export default function ServiceMaintenancePage({ embedded = false }: { embedded?
     }
   }
 
-  const content = <section className="blue-surface service-maintenance">
+  const content = <section className={embedded ? "blue-panel service-maintenance" : "blue-surface service-maintenance"}>
     {embedded && <h2>服务维护</h2>}
     <button className="ghost" type="button" disabled={busy} onClick={() => void run()}>检查服务与端口</button>
     {report && <>

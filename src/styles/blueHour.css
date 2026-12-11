@@ -126,12 +126,14 @@ html.no-fx .blue-page { animation: none; }
 .blue-directory-row:active, .blue-directory-row[aria-current="page"] { background: var(--blue-light); }
 .blue-directory-row small { display: block; margin-top: 3px; color: var(--blue-muted); font-size: 12px; }
 .blue-directory-chevron { margin-inline-start: auto; color: var(--blue-muted); font-size: 19px; }
-.blue-surface {
+.blue-surface,
+:where(.blue-panel) {
   color: inherit;
   background: var(--blue-card);
   border: 1px solid var(--blue-border);
-  border-radius: var(--blue-radius);
+  border-radius: var(--blue-panel-radius, var(--blue-radius));
 }
+:where(.blue-panel) { --blue-panel-radius: var(--blue-card-radius); }
 .blue-settings { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .blue-settings .blue-simple-heading { justify-content: flex-start; }
 html.no-fx .blue-simple { background: var(--blue-bg); }
@@ -265,12 +267,7 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
   font-size: 13px;
   font-weight: 650;
 }
-.blue-profile-card {
-  padding-inline: 12px;
-  background: var(--blue-card);
-  border: 1px solid var(--blue-border);
-  border-radius: 16px;
-}
+.blue-profile-card { padding-inline: 12px; }
 .blue-profile-card .blue-directory-row { min-height: 52px; }
 .blue-profile-card .blue-directory-row:last-child { border-bottom: 0; }
 .blue-profile-card .blue-directory-row > svg { color: var(--blue-strong); }

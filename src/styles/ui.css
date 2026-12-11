@@ -13,6 +13,8 @@
   --blue-divider: rgba(64, 91, 126, 0.14);
   --blue-shadow: 0 4px 20px rgba(64, 91, 126, 0.08);
   --blue-radius: 20px;
+  --blue-card-radius: 16px;
+  --blue-card-padding: 14px;
   --blue-row-height: 48px;
   --blue-row-gap: 12px;
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',

@@ -20,46 +20,6 @@
   width: auto;
 }
 
-.memory-vault-header .ghost {
-  border: 1px solid rgba(152, 181, 216, 0.5);
-  background: rgba(222, 234, 245, 0.55);
-  color: var(--ab-ink);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.memory-vault-tabs {
-  display: flex;
-  gap: 6px;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  border-radius: 14px;
-  padding: 4px;
-  width: 100%;
-  max-width: 640px;
-}
-
-.memory-vault-tabs button {
-  flex: 1;
-  border: none;
-  background: transparent;
-  border-radius: 10px;
-  padding: 8px 10px;
-  font-size: 0.95rem;
-  color: var(--ab-ink);
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.memory-vault-tabs button.active {
-  background: var(--ab-grad);
-  color: #fff;
-  box-shadow: 0 4px 10px rgba(120, 158, 200, 0.25);
-}
-
 .memory-vault-hint {
   margin: 0;
   font-size: 0.85rem;
@@ -1082,12 +1042,8 @@
   box-shadow: none;
   backdrop-filter: none;
 }
-.mv-library .memory-vault-item, .mv-library .pending-entry-item {
+.mv-library :is(.memory-vault-item, .pending-entry-item) {
   box-shadow: none;
-  border: 0;
-  border-bottom: 1px solid var(--blue-border);
-  border-radius: 0;
-  background: transparent;
   overflow-wrap: anywhere;
 }
 .mv-library .pending-entries-card { border: 0; background: transparent; padding-inline: 0; }
@@ -1276,10 +1232,10 @@
 
 .mv-library :is(.memory-vault-item, .pending-entry-item),
 .mv-reading > .mv-reading-card {
-  padding: 12px 14px;
-  background: var(--blue-card);
+  padding: 12px var(--blue-card-padding);
   border: 1px solid var(--blue-border);
-  border-radius: 14px;
+  border-radius: var(--blue-card-radius);
+  background: var(--blue-card);
 }
 .mv-reading > .mv-reading-card + .mv-reading-card { margin-top: 10px; }
 .mv-reading-card h2 { margin-top: 0; }

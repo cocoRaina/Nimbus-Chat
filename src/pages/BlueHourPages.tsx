@@ -169,7 +169,7 @@ export function ProfilePage({ user }: { user: User | null }) {
         {profileGroups.map(({ label, keys }) => (
           <section key={label} className="blue-profile-group" aria-label={label}>
             <h2>{label}</h2>
-            <div className="blue-profile-card">
+            <div className="blue-panel blue-profile-card">
               {keys.map((key) => {
                 const { title, detail, icon } = profileSections[key]
                 return <DirectoryRow key={key} label={title} detail={detail} icon={icon}
