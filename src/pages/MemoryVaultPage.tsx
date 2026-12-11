@@ -30,10 +30,12 @@ import './MemoryVaultPage.css'
 // 玩具全屏播放层复用 ArtifactFrame 的样式（artifact-fullscreen 系列类）
 import '../components/ArtifactFrame.css'
 
-type Tab = 'memories' | 'diaries' | 'letters' | 'timeline' | 'essays' | 'album' | 'toybox'
+type Tab = 'overview' | 'review' | 'memories' | 'diaries' | 'letters' | 'timeline' | 'essays' | 'album' | 'toybox'
 
 // 各栏目也可以从 Life 直接打开。
 const NAV: { key: Tab; label: string; title: string }[] = [
+  { key: 'overview', label: '概览', title: '记忆库' },
+  { key: 'review', label: '待审核', title: '待审核' },
   { key: 'memories', label: '记忆', title: '记忆库' },
   { key: 'diaries', label: '日记', title: '日记' },
   { key: 'letters', label: '交接信', title: '交接信' },
@@ -70,24 +72,30 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultP
   const [params, setParams] = useSearchParams()
   const activeNav = NAV.find(({ key }) => key === params.get('view')) ?? NAV[0]
   const tab = activeNav.key
+  const isMemoryView = tab === 'overview' || tab === 'review' || tab === 'memories'
+  const openView = (view: Tab, filter: Record<string, string> = {}) =>
+    setParams(view === 'overview' ? {} : { view, ...filter }, { replace: true })
 
   return (
-    <main className="memory-vault-page app-shell">
+    <main className={`memory-vault-page app-shell${isMemoryView ? ' mv-library' : ''}`}>
       <header className="page-header-bar">
         <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">{activeNav.title}</h1>
         <span className="page-header-spacer" aria-hidden="true" />
       </header>
-      <nav className="mv-section-nav" aria-label="记忆库栏目">
-        {NAV.map(({ key, label }) => (
-          <button key={key} type="button" aria-pressed={tab === key}
-            onClick={() => setParams(key === 'memories' ? {} : { view: key }, { replace: true })}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      {isMemoryView ? <>
+        <nav className="mv-section-nav" aria-label="记忆库栏目">
+          {NAV.slice(0, 3).map(({ key, label }) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => openView(key)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        <MemoriesTab view={tab} openView={openView} topic={params.get('topic') ?? ''}
+          coreOnly={params.get('filter') === 'core'} recentMessages={recentMessages}
+          memoryExtractProvider={memoryExtractProvider} />
+      </> : <button className="mv-back-to-library" type="button" onClick={() => openView('overview')}>记忆概览</button>}
 
-      {tab === 'memories' ? <MemoriesTab recentMessages={recentMessages} memoryExtractProvider={memoryExtractProvider} /> : null}
       {tab === 'diaries' ? <DiariesTab /> : null}
       {tab === 'letters' ? <LettersTab /> : null}
       {tab === 'timeline' ? <TimelineTab /> : null}
@@ -329,9 +337,17 @@ type PendingEntry = {
 }
 
 const MemoriesTab = ({
+  view,
+  openView,
+  topic,
+  coreOnly,
   recentMessages,
   memoryExtractProvider,
 }: {
+  view: 'overview' | 'review' | 'memories'
+  openView: (view: Tab, filter?: Record<string, string>) => void
+  topic: string
+  coreOnly: boolean
   recentMessages: ExtractMessageInput[]
   memoryExtractProvider: ProviderId
 }) => {
@@ -343,6 +359,11 @@ const MemoriesTab = ({
   const [saving, setSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
+  const activeFilter = coreOnly ? 'locked' : sourceFilter
+  const changeFilter = (filter: SourceFilter) => {
+    setSourceFilter(filter)
+    if (coreOnly) openView('memories', topic ? { topic } : {})
+  }
   const [page, setPage] = useState(0)
   const [showNew, setShowNew] = useState(false)
   const [extracting, setExtracting] = useState(false)
@@ -526,15 +547,16 @@ const MemoriesTab = ({
   const filtered = useMemo(() => {
     const term = searchTerm.trim().toLowerCase()
     return memories.filter((m) => {
-      if (sourceFilter === 'locked' && !m.locked) return false
-      if (sourceFilter === 'manual' && m.source === 'auto') return false
-      if (sourceFilter === 'auto' && m.source !== 'auto') return false
+      if (activeFilter === 'locked' && !m.locked) return false
+      if (activeFilter === 'manual' && m.source === 'auto') return false
+      if (activeFilter === 'auto' && m.source !== 'auto') return false
+      if (topic && (m.category || DEFAULT_CATEGORY) !== topic) return false
       if (!term) return true
       return m.content.toLowerCase().includes(term) || m.tags.some((tag) => tag.toLowerCase().includes(term))
     })
-  }, [memories, searchTerm, sourceFilter])
+  }, [memories, searchTerm, activeFilter, topic])
 
-  useEffect(() => { setPage(0) }, [searchTerm, sourceFilter])
+  useEffect(() => { setPage(0) }, [searchTerm, activeFilter, topic])
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
   const paginated = useMemo(() => filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), [filtered, page])
@@ -575,6 +597,44 @@ const MemoriesTab = ({
     catch (lockError) { console.warn('切换锁定失败', lockError); setError('锁定操作失败') }
   }
 
+  const topics = Object.entries(memories.reduce<Record<string, number>>((counts, memory) => {
+    const key = memory.category || DEFAULT_CATEGORY
+    counts[key] = (counts[key] ?? 0) + 1
+    return counts
+  }, Object.create(null))).sort((a, b) => b[1] - a[1])
+
+  if (view === 'overview') return <div className="mv-overview">
+    <section className="mv-overview-summary">
+      <h2>记忆概览</h2>
+      <div className="mv-overview-counts">
+        <div><strong>{loading ? '—' : memories.length}</strong><span>已收录</span></div>
+        <div><strong>{loading ? '—' : lockedBudget.count}</strong><span>核心记忆</span></div>
+        <div><strong>{loading ? '—' : topics.length}</strong><span>主题</span></div>
+      </div>
+    </section>
+    {error && <p className="memory-vault-error" role="status">{error}</p>}
+    <button className="mv-review-link" type="button" onClick={() => openView('review')}>
+      <span><strong>待审核</strong><small>{pendingEntries.length ? `${pendingEntries.length} 条新记忆等你确认` : '查看新提取的记忆'}</small></span>
+      <span aria-hidden="true">›</span>
+    </button>
+    <div className="mv-overview-links">
+      <button type="button" onClick={() => { setSourceFilter('all'); openView('memories', { filter: 'core' }) }}>核心记忆 <span aria-hidden="true">›</span></button>
+      <button type="button" onClick={() => openView('diaries')}>日记 <span aria-hidden="true">›</span></button>
+      <button type="button" onClick={() => openView('timeline')}>时间轴 <span aria-hidden="true">›</span></button>
+      <button type="button" onClick={() => openView('letters')}>交接信 <span aria-hidden="true">›</span></button>
+    </div>
+    {topics.length > 0 && <section className="mv-topics">
+      <h2>按主题看记忆</h2>
+      {topics.map(([name, count]) => <button key={name} type="button" onClick={() => {
+        setSourceFilter('all')
+        setSearchTerm('')
+        openView('memories', { topic: name })
+      }}>
+        <span>{name}</span><progress aria-hidden="true" value={count} max={topics[0][1]} /><span>{count}</span>
+      </button>)}
+    </section>}
+  </div>
+
   return (
     <>
       <ConfirmDialog
@@ -586,9 +646,9 @@ const MemoriesTab = ({
         onCancel={() => setDeleteConfirmId(null)}
       />
 
-      {pendingEntries.length > 0 ? (
-        <details className="pending-entries-card">
-          <summary>待确认（{pendingEntries.length}）</summary>
+      {view === 'review' && (pendingEntries.length > 0 ? (
+        <section className="pending-entries-card">
+          <h2>待审核 · {pendingEntries.length}</h2>
           <div className="pending-entries-header">
             <button type="button" className="btn-confirm-all" onClick={() => void handleConfirmAll()}>全部确认</button>
           </div>
@@ -613,12 +673,14 @@ const MemoriesTab = ({
               </li>
             ))}
           </ul>
-        </details>
-      ) : null}
+        </section>
+      ) : <p className="memory-vault-empty">暂时没有待审核的记忆。</p>)}
 
       {error ? <p className="memory-vault-error">{error}</p> : null}
 
+      {view === 'memories' && <>
       <section className="memory-vault-list">
+        {topic && <button className="mv-topic-filter" type="button" onClick={() => openView('memories')}>{topic} ×</button>}
         <div className="memory-vault-toolbar">
           <div className="toolbar-row1">
             <input
@@ -630,10 +692,10 @@ const MemoriesTab = ({
           </div>
           <div className="toolbar-row2">
             <div className="source-filter">
-              <button type="button" className={sourceFilter === 'all' ? 'active' : ''} onClick={() => setSourceFilter('all')}>全部 {sourceCounts.all}</button>
-              <button type="button" className={sourceFilter === 'locked' ? 'active' : ''} onClick={() => setSourceFilter('locked')}>核心 {lockedBudget.count}</button>
-              <button type="button" className={sourceFilter === 'manual' ? 'active' : ''} onClick={() => setSourceFilter('manual')}>手动 {sourceCounts.manual}</button>
-              <button type="button" className={sourceFilter === 'auto' ? 'active' : ''} onClick={() => setSourceFilter('auto')}>自动 {sourceCounts.auto}</button>
+              <button type="button" className={activeFilter === 'all' ? 'active' : ''} onClick={() => changeFilter('all')}>全部 {sourceCounts.all}</button>
+              <button type="button" className={activeFilter === 'locked' ? 'active' : ''} onClick={() => changeFilter('locked')}>核心 {lockedBudget.count}</button>
+              <button type="button" className={activeFilter === 'manual' ? 'active' : ''} onClick={() => changeFilter('manual')}>手动 {sourceCounts.manual}</button>
+              <button type="button" className={activeFilter === 'auto' ? 'active' : ''} onClick={() => changeFilter('auto')}>自动 {sourceCounts.auto}</button>
             </div>
           </div>
           {lockedBudget.count > 0 ? (
@@ -679,13 +741,14 @@ const MemoriesTab = ({
                       <button type="button" className="primary" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中…' : 'Save'}</button>
                       <button type="button" className="ghost" onClick={cancelEdit} disabled={saving}>Cancel</button>
                       <button type="button" className="ghost" onClick={() => void handleToggleLock(memory.id, memory.locked)}>{memory.locked ? '🔒' : '🔓'}</button>
-                      <button type="button" className="danger" onClick={() => handleDelete(memory.id)}>Delete</button>
+                      <button type="button" className="danger" onClick={() => handleDelete(memory.id)}>删除</button>
                     </div>
                   </>
                 ) : (
                   <>
                     <div className="memory-vault-item-meta">
                       <span className="memory-vault-item-category">{memory.category}</span>
+                      <time className="mv-memory-date" dateTime={memory.createdAt}>{new Date(memory.createdAt).toLocaleDateString('zh-CN')}</time>
                       {memory.locked ? <span className="auto-mark" title="已锁定：不会被自动作废">🔒</span> : null}
                       {memory.source === 'auto' ? <span className="auto-mark" title="自动提取">✨</span> : null}
                       {memory.tags.length > 0 ? (
@@ -694,9 +757,9 @@ const MemoriesTab = ({
                     </div>
                     <p className="memory-vault-item-content">{memory.content}</p>
                     <div className="memory-vault-item-actions">
-                      <button type="button" className="ghost" onClick={() => void handleToggleLock(memory.id, memory.locked)}>{memory.locked ? '🔒 Locked' : '🔓 Lock'}</button>
-                      <button type="button" className="ghost" onClick={() => startEdit(memory)}>Edit</button>
-                      <button type="button" className="danger" onClick={() => handleDelete(memory.id)}>Delete</button>
+                      <button type="button" className="ghost" onClick={() => void handleToggleLock(memory.id, memory.locked)}>{memory.locked ? '取消核心' : '设为核心'}</button>
+                      <button type="button" className="ghost" onClick={() => startEdit(memory)}>编辑</button>
+                      <button type="button" className="danger" onClick={() => handleDelete(memory.id)}>删除</button>
                     </div>
                   </>
                 )}
@@ -729,6 +792,7 @@ const MemoriesTab = ({
           <div className="auto-extract-log"><span>暂无提取记录</span></div>
         )}
       </details>
+      </>}
     </>
   )
 }

@@ -1003,3 +1003,66 @@
   padding-left: 12px;
 }
 .essays-lock-input--err { border-color: #e05a7a; }
+
+.mv-library { background: var(--blue-bg, #f5f8fc); }
+.mv-library .mv-section-nav {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--blue-border);
+}
+.mv-library .mv-section-nav button { background: transparent; border-radius: 0; }
+.mv-library .mv-section-nav button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: inset 0 -2px var(--blue-strong);
+}
+.mv-overview {
+  width: min(100%, 640px);
+  display: grid;
+  gap: 12px;
+}
+.mv-overview :is(button, section), .mv-back-to-library, .mv-topic-filter {
+  border: 1px solid var(--blue-border);
+  border-radius: 16px;
+  background: var(--blue-card);
+  color: var(--blue-ink);
+  font: inherit;
+}
+.mv-overview button, .mv-back-to-library, .mv-topic-filter { cursor: pointer; }
+.mv-overview h2, .pending-entries-card h2 { margin: 0 0 12px; font-size: 16px; }
+.mv-overview-summary, .mv-topics { padding: 14px; }
+.mv-overview .mv-overview-summary { background: var(--blue-light); }
+.mv-overview-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mv-overview-counts div { display: grid; gap: 2px; }
+.mv-overview-counts strong { font: 31px/1.1 var(--font-serif, Georgia, serif); }
+.mv-overview-counts span, .mv-review-link small { color: var(--blue-muted); font-size: 12px; }
+.mv-review-link, .mv-overview-links button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 12px;
+  text-align: start;
+}
+.mv-review-link > span:first-child { display: grid; gap: 4px; }
+.mv-overview-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mv-topics button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44% auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.mv-topics progress { width: 100%; height: 7px; accent-color: var(--blue-strong); }
+.mv-back-to-library, .mv-topic-filter { padding: 8px 12px; }
+.mv-memory-date { margin-inline-start: auto; color: var(--blue-muted); font-size: 12px; }
+.mv-library .memory-vault-list { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; }
+.mv-library .memory-vault-item { border: 1px solid var(--blue-border); background: var(--blue-card); box-shadow: none; }
+.mv-library .pending-entries-card { border: 1px solid var(--blue-border); background: var(--blue-card); }
