@@ -32,15 +32,15 @@ import '../components/ArtifactFrame.css'
 
 type Tab = 'memories' | 'diaries' | 'letters' | 'timeline' | 'essays' | 'album' | 'toybox'
 
-// 抽屉侧边栏的导航项（图标 + 中文名 + 顶栏标题）
-const NAV: { key: Tab; icon: string; label: string; title: string }[] = [
-  { key: 'memories', icon: '💭', label: '记忆', title: 'Memories' },
-  { key: 'diaries', icon: '📔', label: '日记', title: 'Diaries' },
-  { key: 'letters', icon: '✉️', label: '交接信', title: 'Handoffs' },
-  { key: 'timeline', icon: '🕐', label: '时间轴', title: 'Timeline' },
-  { key: 'essays', icon: '📓', label: '随笔', title: '随笔本' },
-  { key: 'album', icon: '🖼', label: '相册', title: '相册' },
-  { key: 'toybox', icon: '🧸', label: '玩具库', title: '玩具库' },
+// 各栏目也可以从 Life 直接打开。
+const NAV: { key: Tab; label: string; title: string }[] = [
+  { key: 'memories', label: '记忆', title: '记忆库' },
+  { key: 'diaries', label: '日记', title: '日记' },
+  { key: 'letters', label: '交接信', title: '交接信' },
+  { key: 'timeline', label: '时间轴', title: '时间轴' },
+  { key: 'essays', label: '随笔', title: '随笔本' },
+  { key: 'album', label: '相册', title: '相册' },
+  { key: 'toybox', label: '玩具库', title: '玩具库' },
 ]
 
 const PAGE_SIZE = 20
@@ -67,57 +67,22 @@ type MemoryVaultProps = {
 
 const MemoryVaultPage = ({ recentMessages, memoryExtractProvider }: MemoryVaultProps) => {
   const goBack = useAppBack('/life')
-  const [params] = useSearchParams()
-  const [tab, setTab] = useState<Tab>(() => NAV.find(({ key }) => key === params.get('view'))?.key ?? 'memories')
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const activeNav = NAV.find((n) => n.key === tab) ?? NAV[0]
-
-  const pick = (key: Tab) => {
-    setTab(key)
-    setDrawerOpen(false)
-  }
-
-  // Android 返回键：先关抽屉，再退页
-  useEffect(() => {
-    const handler = (e: Event) => {
-      if (drawerOpen) { setDrawerOpen(false); e.preventDefault() }
-    }
-    window.addEventListener('nimbus:backbutton', handler)
-    return () => window.removeEventListener('nimbus:backbutton', handler)
-  }, [drawerOpen])
+  const [params, setParams] = useSearchParams()
+  const activeNav = NAV.find(({ key }) => key === params.get('view')) ?? NAV[0]
+  const tab = activeNav.key
 
   return (
     <main className="memory-vault-page app-shell">
       <header className="page-header-bar">
         <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
         <h1 className="ui-title">{activeNav.title}</h1>
-        <button
-          type="button"
-          className="mv-menu-btn"
-          aria-label="切换栏目"
-          onClick={() => setDrawerOpen((v) => !v)}
-        >
-          ☰
-        </button>
+        <span className="page-header-spacer" aria-hidden="true" />
       </header>
-
-      {/* 抽屉侧边栏：点 ☰ 滑出，选一项/点暗处收起 */}
-      <div
-        className={`mv-scrim ${drawerOpen ? 'open' : ''}`}
-        onClick={() => setDrawerOpen(false)}
-        aria-hidden="true"
-      />
-      <nav className={`mv-drawer ${drawerOpen ? 'open' : ''}`} aria-label="记忆库栏目">
-        <div className="mv-drawer-head">MEMORY VAULT</div>
-        {NAV.map((n) => (
-          <button
-            key={n.key}
-            type="button"
-            className={`mv-drawer-item ${tab === n.key ? 'active' : ''}`}
-            onClick={() => pick(n.key)}
-          >
-            <span className="mv-drawer-ic" aria-hidden="true">{n.icon}</span>
-            {n.label}
+      <nav className="mv-section-nav" aria-label="记忆库栏目">
+        {NAV.map(({ key, label }) => (
+          <button key={key} type="button" aria-pressed={tab === key}
+            onClick={() => setParams(key === 'memories' ? {} : { view: key }, { replace: true })}>
+            {label}
           </button>
         ))}
       </nav>
@@ -351,7 +316,7 @@ const AlbumTab = () => {
 
 type MemoryDraft = { content: string; category: string; tagsInput: string }
 const emptyMemoryDraft = (): MemoryDraft => ({ content: '', category: DEFAULT_CATEGORY, tagsInput: '' })
-type SourceFilter = 'all' | 'manual' | 'auto'
+type SourceFilter = 'all' | 'locked' | 'manual' | 'auto'
 // revises_memory_id/revises_old_content：这条不是新增而是「修订」——提取时
 // 发现它和一条已有记忆矛盾（偏好变了/事实过期），确认后 UPDATE 原记忆。
 type PendingEntry = {
@@ -561,6 +526,7 @@ const MemoriesTab = ({
   const filtered = useMemo(() => {
     const term = searchTerm.trim().toLowerCase()
     return memories.filter((m) => {
+      if (sourceFilter === 'locked' && !m.locked) return false
       if (sourceFilter === 'manual' && m.source === 'auto') return false
       if (sourceFilter === 'auto' && m.source !== 'auto') return false
       if (!term) return true
@@ -620,30 +586,11 @@ const MemoriesTab = ({
         onCancel={() => setDeleteConfirmId(null)}
       />
 
-      <p className="memory-vault-hint">这里写下的记忆会自动生成向量 embedding，AI 聊天时可以语义检索。</p>
-
-      <div className="auto-extract-card">
-        <div className="auto-extract-header">
-          <span className="auto-extract-title">✨ 自动提取</span>
-          <button type="button" onClick={() => void handleManualExtract()} disabled={extracting} className="btn-trigger">
-            {extracting ? 'Extracting…' : 'Extract Now'}
-          </button>
-        </div>
-        {lastLog ? (
-          <div className="auto-extract-log">
-            <span>扫描 {lastLog.messages_scanned} 条消息</span>
-            <span>提取 {lastLog.memories_extracted} / 插入 {lastLog.memories_inserted} / 跳过 {lastLog.memories_skipped}</span>
-          </div>
-        ) : (
-          <div className="auto-extract-log"><span>暂无提取记录</span></div>
-        )}
-      </div>
-
       {pendingEntries.length > 0 ? (
-        <section className="pending-entries-card">
+        <details className="pending-entries-card">
+          <summary>待确认（{pendingEntries.length}）</summary>
           <div className="pending-entries-header">
-            <span className="pending-entries-title">待确认（{pendingEntries.length}）</span>
-            <button type="button" className="btn-confirm-all" onClick={() => void handleConfirmAll()}>Confirm All</button>
+            <button type="button" className="btn-confirm-all" onClick={() => void handleConfirmAll()}>全部确认</button>
           </div>
           <ul className="pending-entries-list">
             {pendingEntries.map((entry) => (
@@ -660,13 +607,13 @@ const MemoriesTab = ({
                 ) : null}
                 <p className="pending-entry-content">{entry.content}</p>
                 <div className="pending-entry-actions">
-                  <button type="button" className="btn-confirm" onClick={() => void handleConfirmEntry(entry)}>Confirm</button>
-                  <button type="button" className="btn-dismiss" onClick={() => void handleDismissEntry(entry.id)}>Dismiss</button>
+                  <button type="button" className="btn-confirm" onClick={() => void handleConfirmEntry(entry)}>确认</button>
+                  <button type="button" className="btn-dismiss" onClick={() => void handleDismissEntry(entry.id)}>忽略</button>
                 </div>
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ) : null}
 
       {error ? <p className="memory-vault-error">{error}</p> : null}
@@ -675,7 +622,7 @@ const MemoriesTab = ({
         <div className="memory-vault-toolbar">
           <div className="toolbar-row1">
             <input
-              className="memory-vault-search" type="search" placeholder="Search content / tags"
+              className="memory-vault-search" type="search" aria-label="搜索记忆" placeholder="搜索记忆或标签"
               value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
             />
             <button type="button" className="btn-add-new" onClick={() => { cancelEdit(); setShowNew(true) }} title="新增记忆">＋</button>
@@ -683,9 +630,10 @@ const MemoriesTab = ({
           </div>
           <div className="toolbar-row2">
             <div className="source-filter">
-              <button type="button" className={sourceFilter === 'all' ? 'active' : ''} onClick={() => setSourceFilter('all')}>All({sourceCounts.all})</button>
-              <button type="button" className={sourceFilter === 'manual' ? 'active' : ''} onClick={() => setSourceFilter('manual')}>Manual({sourceCounts.manual})</button>
-              <button type="button" className={sourceFilter === 'auto' ? 'active' : ''} onClick={() => setSourceFilter('auto')}>✨ Auto({sourceCounts.auto})</button>
+              <button type="button" className={sourceFilter === 'all' ? 'active' : ''} onClick={() => setSourceFilter('all')}>全部 {sourceCounts.all}</button>
+              <button type="button" className={sourceFilter === 'locked' ? 'active' : ''} onClick={() => setSourceFilter('locked')}>核心 {lockedBudget.count}</button>
+              <button type="button" className={sourceFilter === 'manual' ? 'active' : ''} onClick={() => setSourceFilter('manual')}>手动 {sourceCounts.manual}</button>
+              <button type="button" className={sourceFilter === 'auto' ? 'active' : ''} onClick={() => setSourceFilter('auto')}>自动 {sourceCounts.auto}</button>
             </div>
           </div>
           {lockedBudget.count > 0 ? (
@@ -702,7 +650,7 @@ const MemoriesTab = ({
         </datalist>
 
         {filtered.length === 0 && !showNew ? (
-          <p className="memory-vault-empty">{memories.length === 0 ? 'No memories yet. Tap + to add one.' : 'No matches.'}</p>
+          <p className="memory-vault-empty">{memories.length === 0 ? '还没有记忆，可以点＋新增。' : '没有符合条件的记忆。'}</p>
         ) : (
           <ul className="memory-vault-items">
             {showNew ? (
@@ -764,6 +712,23 @@ const MemoriesTab = ({
           </div>
         ) : null}
       </section>
+      <details className="auto-extract-card">
+        <summary>记忆提取</summary>
+        <div className="auto-extract-header">
+
+          <button type="button" onClick={() => void handleManualExtract()} disabled={extracting} className="btn-trigger">
+            {extracting ? '提取中…' : '立即提取'}
+          </button>
+        </div>
+        {lastLog ? (
+          <div className="auto-extract-log">
+            <span>扫描 {lastLog.messages_scanned} 条消息</span>
+            <span>提取 {lastLog.memories_extracted} / 插入 {lastLog.memories_inserted} / 跳过 {lastLog.memories_skipped}</span>
+          </div>
+        ) : (
+          <div className="auto-extract-log"><span>暂无提取记录</span></div>
+        )}
+      </details>
     </>
   )
 }

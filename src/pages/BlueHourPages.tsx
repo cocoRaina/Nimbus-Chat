@@ -84,15 +84,23 @@ export function ChatLanding({ sessions, messages, ready, onCreate }: {
   )
 }
 
-const lifeLinks = [
-  ['朋友圈', '/snacks', 'M3 5h18v12H8l-5 4z M7 10h10M7 13h7'],
-  ['每日打卡', '/checkin', 'M4 5h16v16H4z M8 3v4m8-4v4m-9 7 3 3 6-6'],
-  ['健康', '/health-sync', 'M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z'],
-  ['记忆库', '/memory-vault', 'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5'],
-  ['相册', '/memory-vault?view=album', 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.1'],
-  ['日记', '/memory-vault?view=diaries', 'M5 3h14v18H5z M9 8h6m-6 4h6m-6 4h4'],
-  ['信件', '/memory-vault?view=letters', 'M3 5h18v14H3z M3 6l9 7 9-7'],
-  ['随笔', '/memory-vault?view=essays', 'm4 20 4-1L21 6l-3-3L5 16z M15 6l3 3'],
+const lifeGroups = [
+  { title: '日常', links: [
+    ['朋友圈', '/snacks', 'M3 5h18v12H8l-5 4z M7 10h10M7 13h7'],
+    ['每日打卡', '/checkin', 'M4 5h16v16H4z M8 3v4m8-4v4m-9 7 3 3 6-6'],
+    ['健康', '/health-sync', 'M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z'],
+  ] },
+  { title: '收藏', links: [
+    ['相册', '/memory-vault?view=album', 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.1'],
+    ['玩具库', '/memory-vault?view=toybox', 'm12 3 9 5v8l-9 5-9-5V8z M3 8l9 5 9-5m-9 5v8'],
+    ['随笔', '/memory-vault?view=essays', 'm4 20 4-1L21 6l-3-3L5 16z M15 6l3 3'],
+  ] },
+  { title: '回忆', links: [
+    ['记忆库', '/memory-vault', 'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5'],
+    ['日记', '/memory-vault?view=diaries', 'M5 3h14v18H5z M9 8h6m-6 4h6m-6 4h4'],
+    ['交接信', '/memory-vault?view=letters', 'M3 5h18v14H3z M3 6l9 7 9-7'],
+    ['时间轴', '/memory-vault?view=timeline', 'M12 6v6l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'],
+  ] },
 ] as const
 
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -127,11 +135,16 @@ export function LifePage() {
           <Icon path="M9 3h6l1 3 3 1 2 4-2 2v4l-4 3-3-1-3 1-4-3v-4l-2-2 2-4 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" />
         </Link>
       </header>
-      <nav className="blue-life-grid" aria-label="生活功能">
-        {lifeLinks.map(([label, route, icon]) => (
-          <Link key={route} to={route}><Icon path={icon} /><span>{label}</span></Link>
-        ))}
-      </nav>
+      {lifeGroups.map(({ title, links }) => (
+        <section className="blue-life-group" key={title} aria-label={title}>
+          <h2>{title}</h2>
+          <nav className={`blue-life-grid${links.length === 3 ? ' blue-life-grid--three' : ''}`} aria-label={title}>
+            {links.map(([label, route, icon]) => (
+              <Link key={route} to={route}><Icon path={icon} /><span>{label}</span></Link>
+            ))}
+          </nav>
+        </section>
+      ))}
       <section className="blue-surface blue-calendar" aria-label="打卡日历">
         <header>
           <button className="blue-small-control" type="button" aria-label="上个月" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>

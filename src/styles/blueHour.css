@@ -108,6 +108,12 @@ html.no-fx .blue-page { animation: none; }
   gap: 8px;
   margin-bottom: 16px;
 }
+.blue-life-group h2 {
+  margin: 0 0 7px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.blue-life-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .blue-life-grid a, .blue-surface {
   color: inherit;
   background: var(--blue-card);

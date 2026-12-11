@@ -567,7 +567,7 @@ const ChatPage = ({
       setToySaveStatus(
         'already_saved' in res
           ? `这个玩具已经在玩具库里啦（${res.already_saved.title}）`
-          : '已收进玩具库 ✓ 在记忆库抽屉的 🧸 玩具库里随时能玩',
+          : '已收进玩具库 ✓ 可以从 Life 打开',
       )
     } catch (e) {
       setToySaveStatus(`收藏失败：${e instanceof Error ? e.message : String(e)}`)

@@ -751,82 +751,33 @@
   cursor: default;
 }
 
-/* ===== 抽屉侧边栏（替代顶部横 tab）===== */
-.mv-menu-btn {
-  border: none;
-  background: transparent;
-  color: var(--ab-strong);
-  font-size: 1.35rem;
-  line-height: 1;
-  padding: 4px 8px;
+.mv-section-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: min(100%, 640px);
+}
+.mv-section-nav button {
+  min-height: 42px;
+  padding: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--blue-card);
+  color: var(--blue-ink);
+  font: inherit;
+  font-size: .86rem;
   cursor: pointer;
 }
-
-.mv-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(42, 61, 82, 0.32);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+.mv-section-nav button[aria-pressed="true"] {
+  background: var(--blue-light);
+  font-weight: 650;
 }
-.mv-scrim.open { opacity: 1; pointer-events: auto; }
-
-.mv-drawer {
-  position: fixed;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  z-index: 41;
-  width: 224px;
-  max-width: 74vw;
-  background: #fff;
-  box-shadow: 6px 0 26px rgba(42, 61, 82, 0.2);
-  padding: max(22px, env(safe-area-inset-top)) 0 10px;
-  display: flex;
-  flex-direction: column;
-  transform: translateX(-102%);
-  transition: transform 0.25s ease;
-}
-.mv-drawer.open { transform: translateX(0); }
-
-.mv-drawer-head {
-  font-size: 0.72rem;
-  letter-spacing: 0.5px;
-  color: var(--ab-accent);
-  padding: 0 22px 12px;
-}
-
-.mv-drawer-item {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  border: none;
-  background: none;
-  padding: 14px 22px;
-  font-size: 1rem;
-  color: var(--ab-ink);
+:is(.pending-entries-card, .auto-extract-card) summary {
   cursor: pointer;
-  text-align: left;
-  position: relative;
+  font-weight: 650;
 }
-.mv-drawer-item.active {
-  color: var(--ab-strong);
-  font-weight: 600;
-  background: linear-gradient(90deg, rgba(152, 181, 216, 0.16), transparent);
-}
-.mv-drawer-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--ab-grad);
-}
-.mv-drawer-ic { font-size: 1.15rem; width: 22px; text-align: center; }
+.pending-entries-card[open] .pending-entries-header,
+.auto-extract-card[open] .auto-extract-header { margin-top: 8px; }
 
 /* ===== 相册页 ===== */
 .mv-album-count {
