@@ -102,68 +102,36 @@ html.no-fx .blue-page { animation: none; }
   text-decoration: none;
 }
 .blue-simple svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.60; stroke-linecap: round; stroke-linejoin: round; }
-.blue-life-grid {
+.blue-life .blue-simple-heading { border-bottom: 1px solid var(--blue-border); }
+.blue-life-group { margin-block: 15px; }
+.blue-life-group h2 { margin: 0 0 5px; font-size: 14px; font-weight: 650; }
+.blue-life-list a {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--blue-border);
+  color: inherit;
+  text-decoration: none;
 }
-.blue-life-group h2 {
-  margin: 0 0 7px;
-  font-size: 14px;
-  font-weight: 650;
+.blue-life-list a:active { background: var(--blue-light); }
+.blue-life-list small { display: block; margin-top: 3px; color: var(--blue-muted); font-size: 12px; }
+.blue-life-arrow { color: var(--blue-muted); font-size: 19px; }
+.blue-life-list .blue-life-memory {
+  min-height: 58px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--blue-light);
 }
-.blue-life-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.blue-life-grid a, .blue-surface {
+.blue-surface {
   color: inherit;
   background: var(--blue-card);
   border: 1px solid var(--blue-border);
   border-radius: var(--blue-radius);
 }
-.blue-life-grid a {
-  min-height: 60px;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 4px;
-  padding: 4px;
-  text-decoration: none;
-  text-align: center;
-  font-size: 12px;
-}
-.blue-calendar { padding: 8px 10px 12px; }
-.blue-calendar header, .blue-day header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.blue-calendar h2, .blue-day h2 { font-size: 15px; margin: 0; }
-.blue-calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  text-align: center;
-  align-items: center;
-  row-gap: 2px;
-}
-.blue-calendar-grid span { font-size: 12px; padding-block: 4px; }
-.blue-calendar-grid button, .blue-day header button {
-  position: relative;
-  min-height: 32px;
-  background: transparent;
-  border: 0;
-  border-radius: 9px;
-  color: inherit;
-  cursor: pointer;
-}
-.blue-calendar-grid button[aria-pressed="true"] { background: var(--blue-light); font-weight: 700; }
-.blue-calendar-grid button.has-checkin::after {
-  position: absolute;
-  content: "";
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--blue-strong);
-  bottom: 2px;
-  left: calc(50% - 2px);
-}
-.blue-day { margin-top: 16px; }
-.blue-day header { margin: 0 0 8px; }
 .blue-settings { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .blue-settings .blue-simple-heading { justify-content: flex-start; }
 .blue-settings-list { display: grid; gap: 10px; }
@@ -182,23 +150,7 @@ html.no-fx .blue-page { animation: none; }
 .blue-settings-row small { font-size: 12px; color: var(--blue-muted); }
 html.no-fx .blue-simple { background: var(--blue-bg); }
 
-.blue-calendar-heading { text-align: center; }
-.blue-calendar-heading > span { font-size: 12px; color: var(--blue-muted); }
-.blue-calendar-legend {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 8px 0 0;
-  color: var(--blue-muted);
-  font-size: 11px;
-}
-.blue-calendar-legend span {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--blue-strong);
-}
+
 
 .blue-profile-identity {
   display: grid;
@@ -282,7 +234,7 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
 .blue-profile-row-end { display: flex; align-items: center; gap: 8px; }
 .blue-profile-row-end > span { font-size: 20px; line-height: 1; }
 
-html.no-fx :is(.blue-surface, .blue-life-grid a, .blue-link-list a, .blue-studio) {
+html.no-fx :is(.blue-surface, .blue-link-list a, .blue-studio) {
   background: var(--blue-bg);
   box-shadow: none;
 }

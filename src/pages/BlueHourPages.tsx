@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import type { ChatMessage, ChatSession } from '../types'
-import { fetchRecentCheckins } from '../storage/supabaseSync'
 import { isVpsConfigured } from '../storage/vpsConfig'
 import { useAppBack } from '../navigation'
 import { getChatListPreview } from './ChatPage'
@@ -97,38 +96,16 @@ const lifeGroups = [
   ] },
   { title: '回忆', links: [
     ['记忆库', '/memory-vault', 'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5'],
-    ['日记', '/memory-vault?view=diaries', 'M5 3h14v18H5z M9 8h6m-6 4h6m-6 4h4'],
-    ['交接信', '/memory-vault?view=letters', 'M3 5h18v14H3z M3 6l9 7 9-7'],
-    ['时间轴', '/memory-vault?view=timeline', 'M12 6v6l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'],
   ] },
 ] as const
-
-const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 function Icon({ path }: { path: string }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
 }
 
 export function LifePage() {
-  const [today] = useState(() => new Date())
-  const [selected, setSelected] = useState(today)
-  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
-  const [checked, setChecked] = useState<Set<string> | null>(null)
-
-  useEffect(() => {
-    let active = true
-    void fetchRecentCheckins().then((rows) => {
-      if (active) setChecked(new Set(rows.map(({ checkinDate }) => checkinDate)))
-    }).catch(() => undefined)
-    return () => { active = false }
-  }, [])
-
-  const weekday = (month.getDay() + 6) % 7
-  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
-  const selectedKey = dateKey(selected)
-  const todayKey = dateKey(today)
   return (
-    <main className="blue-page blue-simple" data-nimbus-scroll="tab">
+    <main className="blue-page blue-simple blue-life" data-nimbus-scroll="tab">
       <header className="blue-page-heading blue-simple-heading">
         <h1>Life</h1>
         <Link className="blue-small-control" aria-label="个人资料" to="/settings">
@@ -138,49 +115,17 @@ export function LifePage() {
       {lifeGroups.map(({ title, links }) => (
         <section className="blue-life-group" key={title} aria-label={title}>
           <h2>{title}</h2>
-          <nav className={`blue-life-grid${links.length === 3 ? ' blue-life-grid--three' : ''}`} aria-label={title}>
+          <nav className="blue-life-list" aria-label={title}>
             {links.map(([label, route, icon]) => (
-              <Link key={route} to={route}><Icon path={icon} /><span>{label}</span></Link>
+              <Link key={route} className={route === '/memory-vault' ? 'blue-life-memory' : undefined} to={route}>
+                <Icon path={icon} />
+                <span>{label}{route === '/memory-vault' && <small>日记、交接信与时间轴</small>}</span>
+                <span className="blue-life-arrow" aria-hidden="true">›</span>
+              </Link>
             ))}
           </nav>
         </section>
       ))}
-      <section className="blue-surface blue-calendar" aria-label="打卡日历">
-        <header>
-          <button className="blue-small-control" type="button" aria-label="上个月" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
-          <div className="blue-calendar-heading">
-            <h2>打卡日历</h2>
-            <span>{month.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })}</span>
-          </div>
-          <button className="blue-small-control" type="button" aria-label="下个月" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
-        </header>
-        <div className="blue-calendar-grid">
-          {['一', '二', '三', '四', '五', '六', '日'].map((label) => <span key={label}>{label}</span>)}
-          {Array.from({ length: weekday }, (_, index) => <span aria-hidden="true" key={`empty-${index}`} />)}
-          {Array.from({ length: count }, (_, index) => {
-            const date = new Date(month.getFullYear(), month.getMonth(), index + 1)
-            const key = dateKey(date)
-            const marked = checked?.has(key)
-            return <button key={key} className={marked ? 'has-checkin' : undefined} type="button"
-              aria-label={`${key}${marked ? '，已打卡' : ''}`} aria-pressed={selectedKey === key}
-              aria-current={key === todayKey ? 'date' : undefined} onClick={() => setSelected(date)}>{index + 1}</button>
-          })}
-        </div>
-        <p className="blue-calendar-legend"><span aria-hidden="true" />圆点表示已打卡 · 最近 60 条记录</p>
-      </section>
-      <section className="blue-day" aria-label="所选日期打卡记录">
-        <header>
-          <h2>{selected.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}</h2>
-          {selectedKey !== todayKey && <button type="button" onClick={() => {
-            setSelected(today)
-            setMonth(new Date(today.getFullYear(), today.getMonth(), 1))
-          }}>回到今天</button>}
-        </header>
-        <Link className="blue-surface blue-settings-row" to="/checkin">
-          <span><strong>每日打卡</strong><small>{checked ? (checked.has(selectedKey) ? '已打卡' : '没有近期打卡记录') : '查看打卡记录'}</small></span>
-          <span aria-hidden="true">›</span>
-        </Link>
-      </section>
     </main>
   )
 }

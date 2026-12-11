@@ -270,3 +270,7 @@
     padding: 0.25rem;
   }
 }
+
+.checkin-calendar-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.checkin-calendar-nav h3 { margin: 0; }
+.checkin-calendar-nav button { min-width: 44px; min-height: 44px; }

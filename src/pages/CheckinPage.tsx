@@ -72,6 +72,7 @@ const CheckinPage = ({ user }: CheckinPageProps) => {
   const [checkinTotal, setCheckinTotal] = useState(0)
   const [checkinLoading, setCheckinLoading] = useState(false)
   const [checkinSubmitting, setCheckinSubmitting] = useState(false)
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date())
   const [checkinNotice, setCheckinNotice] = useState<string | null>(null)
 
   const todayKey = useMemo(() => formatDateKey(new Date()), [])
@@ -83,8 +84,9 @@ const CheckinPage = ({ user }: CheckinPageProps) => {
   const checkedDateSet = useMemo(() => new Set(recentDateKeys), [recentDateKeys])
   const checkedToday = useMemo(() => recentDateKeys.includes(todayKey), [recentDateKeys, todayKey])
   const streakDays = useMemo(() => computeStreak(recentDateKeys, todayKey), [recentDateKeys, todayKey])
-  const monthCells = useMemo(() => getMonthCalendarCells(new Date()), [])
-  const monthTitle = useMemo(() => new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' }), [])
+  const monthCells = useMemo(() => getMonthCalendarCells(calendarMonth), [calendarMonth])
+  const monthTitle = calendarMonth.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })
+  const shiftCalendarMonth = (offset: number) => setCalendarMonth((date) => new Date(date.getFullYear(), date.getMonth() + offset, 1))
 
   const loadCheckinData = async () => {
     if (!user) {
@@ -165,7 +167,11 @@ const CheckinPage = ({ user }: CheckinPageProps) => {
         <section className="calendar-panel" aria-label="Calendar">
           <div className="calendar-tape tape-left" aria-hidden="true" />
           <div className="calendar-tape tape-right" aria-hidden="true" />
-          <h3>{monthTitle} Calendar</h3>
+          <div className="checkin-calendar-nav">
+            <button className="ghost" type="button" aria-label="上个月" onClick={() => shiftCalendarMonth(-1)}>‹</button>
+            <h3>{monthTitle}</h3>
+            <button className="ghost" type="button" aria-label="下个月" onClick={() => shiftCalendarMonth(1)}>›</button>
+          </div>
           <div className="calendar-weekdays" aria-hidden="true">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
               <span key={day}>{day}</span>
