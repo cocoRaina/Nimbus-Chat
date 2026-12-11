@@ -1,4 +1,3 @@
-import { DirectoryRow } from '../components/DirectoryRow'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -11,6 +10,11 @@ type Recall = { id: string; session_id: string; content: string; created_at: str
 type Archived = { archive_id: number; category: string | null; content: string; archived_at: string }
 
 export type ReadingView = 'bookmarks' | 'summaries' | 'recall' | 'archive'
+
+const summaryMonth = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' })
+const eventTime = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
 
 const chatLink = (session: string, message?: string) =>
   '/chat/' + encodeURIComponent(session) + (message ? '?message=' + encodeURIComponent(message) : '')
@@ -117,9 +121,8 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
       <button type="button" aria-pressed={summaryKind === 'daily'} onClick={() => setParams({ view: 'summaries', kind: 'daily' }, { replace: true })}>每日摘要</button>
       <button type="button" aria-pressed={summaryKind === 'compression'} onClick={() => setParams({ view: 'summaries', kind: 'compression' }, { replace: true })}>会话压缩</button>
     </nav>}
-    {view === 'summaries' && <DirectoryRow label="摘要设置" to="/settings/preferences?section=compression" />}
-    {!ready && <p role="status">正在读取…</p>}
-    {ready && !error && empty && <p>{emptyText}</p>}
+    {!ready && <p className="memory-vault-empty" role="status">正在读取…</p>}
+    {ready && !error && empty && <p className="memory-vault-empty">{emptyText}</p>}
     {ready && view === 'bookmarks' && bookmarks.map((item) => <article key={item.id}>
       {edit?.id === item.id ? <input className="inline-input" aria-label="书签名称" maxLength={120}
         value={edit.title} onChange={(event) => setEdit({ id: item.id, title: event.target.value })} />
@@ -141,18 +144,33 @@ export function MemoryReadingViews({ view }: { view: ReadingView }) {
     </article>)}
     {ready && view === 'summaries' && <>
       {summaryKind === 'compression' && compressions.map((item) => <details key={item.conversation_id}>
-        <summary>{new Date(item.updated_at).toLocaleString('zh-CN')} · {sessionTitles[item.conversation_id] || '会话'}</summary>
-        <p>{item.summary_text}</p><Link to={chatLink(item.conversation_id)}>打开会话</Link>
+        <summary>{sessionTitles[item.conversation_id] || '会话'}
+          <time dateTime={item.updated_at}>最近压缩 · {eventTime.format(new Date(item.updated_at))}</time>
+        </summary>
+        <p>{item.summary_text}</p><Link className="mv-source-link" to={chatLink(item.conversation_id)}>打开原会话</Link>
       </details>)}
-      {summaryKind === 'daily' && summaries.map((item) => <details key={item.id}>
-        <summary>{item.digest_date} · {sessionTitles[item.session_id] || '会话'}</summary>
-        <p>{item.content}</p><Link to={chatLink(item.session_id)}>打开会话</Link>
-      </details>)}
+      {summaryKind === 'daily' && summaries.map((item) => <article className="mv-daily-entry" key={item.id}>
+        <time className="mv-daily-date" dateTime={item.digest_date} aria-label={item.digest_date}>
+          <span lang="en">{summaryMonth.format(new Date(item.digest_date))}</span>
+          <strong>{item.digest_date.slice(8, 10)}</strong>
+        </time>
+        <div>
+          <h2>{sessionTitles[item.session_id] || '会话'}</h2>
+          <p>{item.content}</p>
+          <Link className="mv-source-link" to={chatLink(item.session_id)}>打开原会话</Link>
+        </div>
+      </article>)}
     </>}
-    {ready && view === 'recall' && recalls.map((item) => <details key={item.id}>
-      <summary>{item.content.slice(0, 100)}</summary>
-      <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('zh-CN')}</time>
-      <p>{item.meta.memoryRecall}</p><Link to={chatLink(item.session_id, item.id)}>打开原会话</Link>
+    {ready && view === 'recall' && recalls.map((item) => <details className="mv-recall-event" key={item.id}>
+      <summary>
+        <time dateTime={item.created_at}>{eventTime.format(new Date(item.created_at))}</time>
+        {item.content.slice(0, 100)}
+      </summary>
+      <div className="mv-recall-detail">
+        <h2>相关记忆</h2>
+        <p>{item.meta.memoryRecall}</p>
+        <Link className="mv-source-link" to={chatLink(item.session_id, item.id)}>打开原会话</Link>
+      </div>
     </details>)}
     {ready && view === 'archive' && archives.map((item) => <article key={item.archive_id}>
       <h2>{item.category ?? '记忆'}</h2><p>{item.content}</p>

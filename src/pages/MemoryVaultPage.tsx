@@ -1,6 +1,6 @@
 import { fetchOpenRouter } from '../api/openrouter'
 import { MemoryReadingViews, type ReadingView } from './MemoryReadingViews'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Diary, HandoffLetter, Memory, TimelineEvent } from '../types'
@@ -37,13 +37,13 @@ type Tab = ReadingView | 'overview' | 'review' | 'memories' | 'diaries' | 'lette
 
 // 各栏目也可以从 Life 直接打开。
 const NAV: { key: Tab; label: string; title: string }[] = [
-  { key: 'overview', label: '概览', title: '记忆库' },
-  { key: 'review', label: '待审核', title: '待审核' },
-  { key: 'memories', label: '记忆', title: '记忆库' },
-  { key: 'recall', label: '召回', title: '召回记录' },
-  { key: 'bookmarks', label: '书签', title: '记忆书签' },
-  { key: 'summaries', label: '摘要', title: '会话摘要' },
-  { key: 'archive', label: '归档', title: '已归档' },
+  { key: 'overview', label: '概览', title: 'Memory' },
+  { key: 'review', label: '待审核', title: 'Review' },
+  { key: 'memories', label: '全部记忆', title: 'Entries' },
+  { key: 'recall', label: '召回', title: 'Recall' },
+  { key: 'bookmarks', label: '书签', title: 'Bookmarks' },
+  { key: 'summaries', label: '摘要', title: 'Summaries' },
+  { key: 'archive', label: '归档', title: 'Archive' },
   { key: 'diaries', label: '日记', title: '日记' },
   { key: 'letters', label: '交接信', title: '交接信' },
   { key: 'timeline', label: '时间轴', title: '时间轴' },
@@ -100,8 +100,8 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider, summaryModel }
   return (
     <main className={`memory-vault-page app-shell${(isMemoryView || readingView) ? ' mv-library' : ''}`}>
       <header className="page-header-bar">
-        <button type="button" className="page-back-btn" onClick={goBack}>‹</button>
-        <h1 className="ui-title">{isMemoryView ? 'Memory' : activeNav.title}</h1>
+        <button type="button" className="page-back-btn" aria-label="返回" onClick={goBack}>‹</button>
+        <h1 className="ui-title" lang={isMemoryView || readingView ? 'en' : undefined}>{activeNav.title}</h1>
         {isMemoryView || readingView
           ? <button type="button" className="page-back-btn" aria-label="打开记忆库栏目"
               aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
@@ -110,13 +110,20 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider, summaryModel }
               </svg>
             </button>
           : <span className="page-header-spacer" aria-hidden="true" />}
+        {tab === 'summaries' && <Link className="page-back-btn mv-summary-settings"
+          aria-label="摘要设置" to="/settings/preferences?section=compression">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path strokeLinejoin="round" d="M10 3h4l.7 2.5 2 .9 2.4-1.2 2 3.5-1.8 1.9v2.8l1.8 1.9-2 3.5-2.4-1.2-2 .9L14 21h-4l-.7-2.5-2-.9-2.4 1.2-2-3.5 1.8-1.9v-2.8L2.9 8.7l2-3.5 2.4 1.2 2-.9L10 3z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </Link>}
       </header>
-      {isMemoryView || readingView ? <>
+      {(isMemoryView || readingView) && <>
         <dialog ref={drawer} className="mv-drawer" aria-labelledby="mv-drawer-title"
           onClick={(event) => { if (event.target === event.currentTarget) drawer.current?.close() }}>
           <div className="mv-drawer-panel">
             <header>
-              <h2 id="mv-drawer-title">记忆库</h2>
+              <h2 id="mv-drawer-title" lang="en">Memory</h2>
               <button type="button" className="page-back-btn" aria-label="关闭记忆库栏目" onClick={() => drawer.current?.close()}>×</button>
             </header>
             <nav aria-label="记忆库栏目">
@@ -131,7 +138,7 @@ const MemoryVaultPage = ({ recentMessages, memoryExtractProvider, summaryModel }
           memoryId={params.get('id')} coreOnly={params.get('filter') === 'core'} recentMessages={recentMessages}
           memoryExtractProvider={memoryExtractProvider} summaryModel={summaryModel} />}
         {readingView && <MemoryReadingViews key={readingView} view={readingView} />}
-      </> : <button className="mv-back-to-library" type="button" onClick={() => openView('overview')}>记忆概览</button>}
+      </>}
 
       {tab === 'diaries' ? <DiariesTab /> : null}
       {tab === 'letters' ? <LettersTab /> : null}
@@ -813,8 +820,8 @@ const MemoriesTab = ({
       ) : pendingLoading && !pendingEntries.length ? <p className="mv-review-empty" role="status">正在加载…</p>
       : pendingEntries.length > 0 ? (
         <section className="pending-entries-card">
-          <h2>待审核 · {pendingEntries.length}</h2>
           <div className="pending-entries-header">
+            <span>{pendingEntries.length} 条待审核</span>
             <button type="button" className="btn-confirm-all" disabled={reviewBusy || !!reviewEdit} onClick={() => confirmEntries(pendingEntries)}>全部确认</button>
           </div>
           <ul className="pending-entries-list">
@@ -914,7 +921,7 @@ const MemoriesTab = ({
           {categories.map((c) => <option key={c} value={c} />)}
         </datalist>
 
-        {filtered.length === 0 && !showNew ? (
+        {loading && !memories.length ? <p className="memory-vault-empty" role="status">正在读取…</p> : filtered.length === 0 && !showNew ? (
           <p className="memory-vault-empty">{memories.length === 0 ? '还没有记忆，可以点＋新增。' : '没有符合条件的记忆。'}</p>
         ) : (
           <ul className="memory-vault-items">
