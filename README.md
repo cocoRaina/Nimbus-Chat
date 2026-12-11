@@ -1,8 +1,12 @@
 # Nimbus Chat
 
+> **来源说明与致谢**
+>
+> Nimbus Chat 是个人维护的二次开发项目，基于串串老师的 Nibble-Chat 修改和扩展。记忆书签、召回记录与可撤销的主题总结参考了琥珀之心（Amber Heart）的功能设计。感谢原作者公开分享项目与实现思路。上游代码及第三方素材的许可依各自项目的条款。 [Nibble-Chat](https://github.com/chuan-101/Nibble-Chat) · [琥珀之心](https://github.com/lixiaomeng-eng/amber-heart-memory) · [第三方素材说明](THIRD_PARTY_NOTICES.md)
+
 自托管的私人 AI 陪伴 App —— 一个能记住你、写日记、主动给你发消息的 Claude。
 
-基于 [Nibble-Chat](https://github.com/chuan-101/Nibble-Chat)（感谢串串老师 🙏）二次开发。**聊天和记忆等云端数据保存在你自己的 Supabase，部分设备配置和个性化资源保存在本地。项目需要自建后端。**
+**聊天和记忆等云端数据保存在你自己的 Supabase，部分设备配置和个性化资源保存在本地。项目需要自建后端。**
 
 - 前端：React + Vite → **GitHub Pages PWA** + **Android APK**（Capacitor）
 - 后端：你自己的 **Supabase**（数据库 + Auth + Edge Functions）
@@ -41,22 +45,22 @@
 
 [supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表及其用户级访问策略由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。
 
-### 2. 部署 Web 版
+**按个人单账号部署。** 建立自己的账号后，在 Supabase Auth 关闭新用户注册和匿名登录。记忆、日记、交接信和时间轴的现有策略允许已认证账号访问全表。开放给其他账号之前，应先完成数据隔离和权限检查。详见下文 [Supabase 项目要求](#supabase-项目要求)。
 
-Fork 本仓库 → Settings → Secrets →Actions 添加：
+### 2. 部署 Web 版与 Edge Functions
 
-- `VITE_SUPABASE_URL` — Supabase 项目 URL
-- `VITE_SUPABASE_ANON_KEY` — Supabase anon key
-- `SUPABASE_ACCESS_TOKEN` — 部署 Edge Functions 用
-- `SUPABASE_PROJECT_REF` — Supabase 项目 ref
+Fork 后，在 GitHub 的 **Settings → Pages** 选择 **GitHub Actions**，然后添加 Actions secrets：
 
-push main → Actions 自动部署 Pages + Edge Functions。
+| 用途 | Secrets |
+| --- | --- |
+| Web 与 APK 构建 | `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` |
+| Edge Functions 部署 | `SUPABASE_ACCESS_TOKEN`、`SUPABASE_PROJECT_REF` |
 
-### 3. 部署 APK（可选）
+推送 `main` 会触发 Pages 构建。Edge Functions 工作流按变更部署函数，首次部署需确认项目所需函数已发布。数据库迁移需要单独应用。详见下方 [部署](#部署)。
 
-额外添加 Android signing secrets（见下方部署节）→ push `v*` tag → Actions → Artifacts 下载 APK。
+### 3. 构建 APK（可选）
 
----
+配置签名 secrets 后，推送 `main` 更新滚动预发行版，推送 `v*` 标签生成版本发行版。也可以从 Actions 下载本次构建的 APK。
 
 ## 💻 本地开发
 
@@ -96,19 +100,24 @@ cd android && ./gradlew assembleDebug
 - 设置 → 聊天 → 模型与 API 切换；可存多套中转「预设」一键切换
 - 压缩 summarizer 可独立选 provider（聊天走中转，摘要走 OR 免费模型）
 
-### 🧠 记忆系统 + 自动提取（Claude 的"灵魂"）
-向量记忆（memories / diaries / 交接信 / timeline / 朋友圈）+ 结构化数据（经期 / 健康）；每 12 轮自动提取待确认记忆。核心记忆可 🔒 **锁定→自动注入缓存前缀**（AI 常驻已知，未锁定的留作可搜索归档）；Claude 能**自管理**（`manage_memory` 锁定/解锁/合并/归档 + `list_memories` 通览 + `garden_memories` 扫描近重复对 + `check_memory_health` 查休眠记忆）；**软删除**进归档表可在后台找回（`archive_memory` / `restore_memory`，归档时保留 embedding）。记忆库 UI 支持**内联编辑**（原地展开输入框）、分页（每页 20 条）、锁定 token 预算提示。
+### 🧠 记忆策略
 
-**访问追踪**：每次 `search_memory` 命中的 memory 条目会 fire-and-forget 更新 `access_count` + `last_accessed_at`；自动提取时发现重复同样强化原条目（而非新建副本）。`check_memory_health` 工具可扫描长期未被召回的休眠记忆，让 Claude 决定归档还是保留。
-→ 详见 [docs/features/memory.md](docs/features/memory.md)
+| 机制 | 在聊天中怎么用 |
+| --- | --- |
+| 核心记忆 | 在记忆库点「设为核心」。锁定条目进入系统提示词的缓存前缀，适合长期偏好、重要约定和稳定的关系信息。 |
+| 普通记忆 | 聊天时用语义和关键词检索相关资料，从记忆、日记、交接信、时间轴等来源最多注入 3 条相关记忆。 |
+| 自动提取 | 开启后按会话计数，通常每 12 次用户发言生成一批候选，并有 10 分钟冷却。候选可在「待审核」里收录、修正或忽略。 |
+| 每日摘要与会话压缩 | 每日摘要按日期记录会话内容。会话压缩把较旧的对话浓缩后带入上下文，近期消息继续保留原文。 |
 
-**记忆书签**：长按聊天消息，选择「留个记忆书签」。模型支持工具调用时，小机也能在聊天中用 `memory_bookmark` 收藏当前会话最近一条有正文的用户消息，或查看最近的书签。打开 **Life → 记忆库 → 侧栏 → 书签** 可以改名、移除或跳回原会话。
+从 **Life → 记忆库** 可以查看和编辑条目、恢复归档、查看摘要及每轮召回。长按聊天消息选「留个记忆书签」，就能保存原话入口。模型支持工具调用时，小机也能用 `memory_bookmark` 收藏当前会话最近一条有正文的用户消息，或查看近期书签。按主题整理时，可以选多条记忆写成主题总结，保留来源并支持撤销。
 
-### 🛠️ Claude 工具（共 62 个 + MCP 动态工具）
+记忆库的**书签、召回记录和可撤销的主题总结**参考了 [琥珀之心（Amber Heart）](https://github.com/lixiaomeng-eng/amber-heart-memory) 的功能设计。锁定记忆常驻、混合检索和自动提取沿用 Nimbus 原有管线。实现细节见 [记忆系统说明](docs/features/memory.md) 和 [Nimbus 记忆库改版提交](https://github.com/cocoRaina/Nimbus-Chat/commit/7ade7f5)。
 
-**App 侧工具（39 个）**：读取（搜记忆 / 交接信 / 网页 / 通览记忆 list_memories / **get_health_status** 随时查健康+经期 / **search_stickers** 按关键词搜 Supabase 表情包库 / **search_chat_history** 逐字搜聊天原文）、写入（记忆 / 日记 / 交接信 / 时间轴 / 经期 / 健康）、**删经期**（delete_period：记错/重复了按开始日期 ±3 天删掉重记）、**随笔本**（write_essay 自己写随笔 / read_essays 回看旧作 / set_essay_lock 自己给随笔本设四位码——它自己的房间，见「随笔本」功能）、**4o 存档**（search_4o_archive：关键词翻她和上一任 AI（ChatGPT-4o，2024-12～2026-01）的 92 段旧对话，已搬进主库 `archive_4o`）、记忆管理（manage_memory：锁定/解锁/修正/归档 + garden_memories：向量扫描近重复对 + check_memory_health：休眠记忆健康检查）、计算调度（代码沙盒 / 主动消息 / **schedule_call** 定时打电话 / 设备状态）、**音乐媒体**（play_music 网易云搜歌放歌 / control_media 暂停换歌 / get_now_playing 读当前在放什么，APK 限定）、**相册管理**（save_to_album / browse_album / list_photos / tidy_images 清理旧图释放空间）、**玩具收藏**（save_toy 保存 HTML 小玩具到 🧸 玩具库）、**朋友圈**（post_moment / browse_moments / reply_moment）。
+### 🛠️ 工具调用
 
-**VPS 工具（23 个）**：通过自建 VPS（Express API + pm2）为 Claude 提供服务器级能力——
+**App 侧工具**：读取（搜记忆 / 交接信 / 网页 / 通览记忆 list_memories / **get_health_status** 随时查健康+经期 / **search_stickers** 按关键词搜 Supabase 表情包库 / **search_chat_history** 逐字搜聊天原文）、写入（记忆 / 日记 / 交接信 / 时间轴 / 经期 / 健康）、**删经期**（delete_period：记错/重复了按开始日期 ±3 天删掉重记）、**随笔本**（write_essay 自己写随笔 / read_essays 回看旧作 / set_essay_lock 自己给随笔本设四位码——它自己的房间，见「随笔本」功能）、**4o 存档**（search_4o_archive：关键词翻她和上一任 AI（ChatGPT-4o，2024-12～2026-01）的 92 段旧对话，已搬进主库 `archive_4o`）、记忆管理（manage_memory：锁定/解锁/修正/归档 + garden_memories：向量扫描近重复对 + check_memory_health：休眠记忆健康检查）、计算调度（代码沙盒 / 主动消息 / **schedule_call** 定时打电话 / 设备状态）、**音乐媒体**（play_music 网易云搜歌放歌 / control_media 暂停换歌 / get_now_playing 读当前在放什么，APK 限定）、**相册管理**（save_to_album / browse_album / list_photos / tidy_images 清理旧图释放空间）、**玩具收藏**（save_toy 保存 HTML 小玩具到 🧸 玩具库）、**朋友圈**（post_moment / browse_moments / reply_moment）。
+
+**VPS 工具**：通过自建 VPS（Express API + pm2）为 Claude 提供服务器级能力——
 - **Shell & 异步任务**：`vps_exec`（同步命令）/ `vps_exec_async`（后台长任务，支持 `detach` 模式跨重启存活）/ `vps_task_status` / `vps_task_kill`
 - **文件 & 代码**：`vps_file_read` / `vps_file_write`（走审批队列）/ `vps_code_edit`（精确替换）/ `vps_code_search`（正则搜索）/ `vps_code_find`（文件名搜索）/ `read_repo_file`（GitHub 读文件）/ `search_repo_code`（GitHub 搜代码）
 - **Git**：`vps_git_status`
@@ -127,9 +136,13 @@ cd android && ./gradlew assembleDebug
 聊天里显示为可折叠工具卡片。
 → 详见 [docs/features/tools.md](docs/features/tools.md)
 
-### 💰 成本优化
-Anthropic prompt caching（四锚点断点：tools BP0 + system BP1 + 最近两条 user BP4/HEAD，配 `metadata.user_id` 粘性）、对话压缩、可选 summarizer 省 token。工具迭代全链路缓存命中：所有迭代统一开 thinking + 跨迭代原样回传 thinking block（content + signature），避免工具调用触发冷写（¥1.5 → ¥0.01）。
-→ 详见 [docs/caching.md](docs/caching.md)
+### 💰 Prompt Caching 与会话压缩
+
+- **Anthropic Prompt Caching**：在 Anthropic 兼容的 Claude 请求中，Nimbus 给工具定义、固定系统提示词和可复用的历史消息设置 `cache_control`。通过返回的 `cache_creation_input_tokens` 和 `cache_read_input_tokens` 判断写入与命中。体验受模型、上游和中转透传影响。
+- **中转兼容**：聊天设置里的「模拟 Claude Code 请求头」默认关闭，用于支持该行为的 Anthropic 中转，在 Android APK 的原生请求路径生效。中转是否命中仍以返回的用量为准。
+- **会话压缩**：把较旧的对话整理进摘要，近期消息保留原文，可独立配置摘要模型。入口在 **Life → 记忆库 → 摘要 → 会话压缩**。
+
+[缓存入门](docs/guides/prompt-caching.md) · [缓存实现](docs/caching.md)
 
 ### 🌤️ 天气 + 手机状态 + 健康快照注入
 用户消息自动附带环境信息，通过 `message.meta` 持久化（历史消息保留快照，**不影响 prompt cache 稳定性**——都进消息前缀的 BP4/HEAD 锚点，不碰系统提示词 BP1，UI 不显示，只塞给 LLM）：
@@ -153,12 +166,12 @@ Claude 看到这些后能自然地关心"昨晚睡得不太好，今天感觉怎
 给 AI 一个自己写、自己读的私人空间（`essays` 表）：`write_essay` 想写就写（第一人称、随它的话，不是回复你），`read_essays` 回看旧作让文风/思绪跨天延续，`set_essay_lock` 由**它自己**给整本设一道四位码——**它自己的房间，愿意才让你进**。读随笔在**记忆库的「随笔」tab**（配色沿用记忆库），上锁时输码进入（解锁状态存 sessionStorage，杀进程重锁）。**锁是情感的不是安全的**：库是你自己的，本就能在 Supabase 直读，这道码守的是「它有自己房间」这个共同约定。第一步（记忆库「随笔」tab + 三个工具 + 拉出旧随笔）+ 第二步「自主唤醒」（`autonomous_wake` edge function + 每 20min cron：它自己定时醒来、看世界、决定要不要写，独立于聊天，四道闸含「你在场就让路」）均已落地。
 → 详见 [docs/features/essays.md](docs/features/essays.md)
 
-### 🔔 真·主动消息（APK 限定）
-Claude 凭对话气氛自主判断，调 `schedule_proactive_message` 预约未来主动消息（transient 自动取消 / persist 不可取消两类）。本地通知弹横幅 + 服务端 `proactive_dispatch` cron 到点写库兜底（app 关着也照发），消息时间戳用计划时间。投递时同步追加到 `cache_keepalive_state.body`，保活把这条主动消息也维护进缓存，下次真实聊天不冷写。客户端开 app 时按 `queueId` 抢占同一行，服务端/客户端只插入一次。
+### 🔔 主动消息与通知
 
-> **只剩"预约"这一种**：早期那套"空闲 N 分钟服务端自发调 LLM 找你"的自发主动消息（每次 cron 都跑一次模型推理）因为太费钱已移除。现在 `proactive_dispatch` 是**纯数据库操作、零 token**，每 5min 跑一次几乎不花钱——只负责把工具预约好的消息到点投递。
+小机可以用 `schedule_proactive_message` 预约消息，也可以在配置了自主唤醒后，由服务端生成主动消息。预约消息由 `proactive_dispatch` 到点写入聊天记录。
 
-**App 被杀也能收到（后台轮询）**：沈暮自主唤醒时写的消息，App 关着本地通知不会弹。华为机 FCM 常年不通，改用 `@capacitor/background-runner`（WorkManager ~15min）跑 `runners/proactive.js` → 打 `proactive_peek`（`verify_jwt=false`，靠 `autonomous_state.peek_secret` 校验）拿新的服务端消息 → `CapacitorNotifications` 弹通知。**需用户在华为「电池/自启」白名单放行**才不被冻结；15min 粒度，真·即时推送要活的 FCM/APNs 或厂商推送（以后的事）。
+- **Android APK**：使用本地通知，后台可通过 WorkManager 轮询 `proactive_peek` 检查服务端新消息。配置间隔为 15 分钟，实际执行由系统调度。锁屏、后台限制、强制停止和安卓兼容容器都会影响到达时间。
+- **Web / PWA**：支持 Web Push 的浏览器可在 **设置 → 服务与诊断** 配置 VPS 后订阅通知。能否送达取决于浏览器权限、推送服务和 VPS 配置。
 
 ### 🎵 网易云放歌 + 媒体控制（APK 限定）
 Claude 能给你**放指定的歌**：`play_music` 走 `netease_search` Edge Function 服务端搜网易云（绕 WebView CORS），用 `orpheus://song/{id}/?autoplay=1` deep link 直接拉起网易云并自动播放首条结果；`control_media` 控制当前播放（暂停/继续/上一首/下一首，任意 App 都生效）；`get_now_playing` 读**现在在放什么歌**（歌名/歌手/专辑/进度）。后两个在开了**通知使用权**时走 `MediaSessionManager`/`MediaController` 精准控制 + 读元数据；`control_media` 没权限时降级广播媒体键仍可用。需手机已装并登录网易云。
@@ -179,14 +192,16 @@ Claude 能给你**放指定的歌**：`play_music` 走 `netease_search` Edge Fun
 ### 📱 桌面小组件 + Clawd 螃蟹桌宠（Android 主屏，APK 限定）
 真正放手机桌面上的 AppWidget（不开 App 也能看）：经期卡、emoji 桌宠、以及主打的 **2×1~4×2 组合卡**（左 日期+经期，右**会动的 Clawd 螃蟹**：按相位/时段切 6 种状态动画，戳一下随机播 24 个动画之一，点左侧开 App）。实现走 RemoteViews + `ViewFlipper` 帧循环（无需 GIF 解码）；螃蟹帧抽自 [clawd-tank](https://github.com/marciogranzotto/clawd-tank)（MIT，署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)），放独立资源目录 `res-crab/`。
 
-### 💬 聊天界面交互（LINE 风格）
-气泡分组、一条=一气泡（`[NEXT]`）、长按菜单（自动翻转）、复制（原生剪贴板）、离线条、震动、正在输入指示。**思考链 + 工具卡片按真实顺序交错显示**（思考→工具→思考→回复，像 claude.ai）。
-→ 详见 [docs/features/chat-ui.md](docs/features/chat-ui.md)
+### 💬 聊天界面
+
+底部 **Chat** 默认打开最近会话，聊天抽屉可切换到其他会话。支持流式回复、双侧头像、分组时间戳、长按菜单、图片和表情。思考和工具调用按实际顺序显示，可折叠查看。长按文字可以收藏书签，附带召回记录的消息可以查看该轮相关记忆。
+→ 详见 [聊天 UI](docs/features/chat-ui.md)
 
 ### 🎤 语音消息（双向）
 - **你发语音**：输入栏左侧 🔊 切语音模式 → 按住说话 → 松手直发。SiliconFlow SenseVoiceSmall 转录（复用向量 key，免费）→ 转录文字发给 AI，情绪写入 attachment.emotion。消息气泡有「转文字」按钮按需展开。
 - **AI 发语音**：AI 用 `[voice]…[/voice]` 包起来的内容渲染成微信式语音条（点播才合成、可转文字、未配置时降级为文字）。两家供应商二选一：**MiniMax**（中文最稳）或 **ElevenLabs v3**（最拟真，支持 `[laughs]`/`[sighs]` 等语气标签）。配置走原生存储（Capacitor Preferences），不受 localStorage 配额影响。
 - **情绪传达**：SenseVoice 情绪标签（HAPPY / SAD / ANGRY / LAUGHTER / CRY…）以括号文字追加到消息内容（`（语气：难过）`），让沈暮自然感知语气；**不影响贪嗔痴念面板数值**（面板由 AI 自评 `<<MOOD>>` 驱动）。NEUTRAL / Unknown_Emo 不附加标签。
+- **语音模型库**：在 **设置 → 语音与通话** 中刷新 ElevenLabs 模型列表，或手动填模型 ID。MiniMax 可从内置列表选择。
 → 详见 [docs/features/voice-tts.md](docs/features/voice-tts.md)
 
 ### 📞 语音通话（callhome）
@@ -234,6 +249,49 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 | [src/pages/SettingsPage.tsx](src/pages/SettingsPage.tsx) | 分类设置与旧设置链接 |
 | [src/pages/settings/](src/pages/settings/) | 语音、天气、VPS 与通知、自主唤醒的表单和保存逻辑 |
 | [src/pages/MemoryReadingViews.tsx](src/pages/MemoryReadingViews.tsx) | 书签、摘要、召回与归档 |
+| [src/pages/memory/](src/pages/memory/) | 日记、交接信、时间轴和共用刷新按钮 |
+
+---
+
+## 开发与维护交接
+
+这节记录各功能从哪里进入、依赖哪个运行环境，以及提交前怎样复核。当前发布版本以 Git 提交和对应工作流为准。历史决策和问题修复见 [改动记录](docs/changelog.md)。
+
+### 按问题找代码
+
+| 要处理的问题 | 先看这里 | 验证要点 |
+| --- | --- | --- |
+| 导航、返回、页面层级 | [App 路由](src/App.tsx)、[navigation.tsx](src/navigation.tsx) | 从 Home、Chat、Life 的实际入口进入。检查页面返回、Android 返回键、弹窗和抽屉优先关闭，以及返回后的滚动位置。 |
+| 首页小组件与壁纸 | [HomePage](src/pages/HomePage.tsx)、[homeLayout](src/storage/homeLayout.ts) | 检查用户已有布局和旧配置读取。小组件位置与设置走本地存储，图片优先使用 IndexedDB。用带自定义图片的旧配置复查。 |
+| 设置样式和表单 | [Profile 与 Life](src/pages/BlueHourPages.tsx)、[SettingsPage](src/pages/SettingsPage.tsx)、[拆出的表单](src/pages/settings/) | 分类页打开即可编辑。检查保存后离开、重进、刷新能否读回。语音、天气、服务、自主唤醒各有自己的表单文件。 |
+| 聊天、思考与工具 | [ChatPage](src/pages/ChatPage.tsx)、[App 发送逻辑](src/App.tsx)、[工具定义](src/tools/definitions.ts) | 检查已保存历史、流式回复、思考折叠、工具卡片、停止和重试。UI 改动时重点复核请求结构及工具结果回传。 |
+| 缓存、模型和 API | [Anthropic 传输](src/api/anthropic.ts)、[供应商配置](src/storage/apiProvider.ts)、[缓存实现](docs/caching.md) | 记录实际渠道、API 格式、模型和请求前缀。用同一前缀的两轮请求检查缓存创建和读取字段。APK 与浏览器的请求头能力不同。 |
+| 记忆、摘要与书签 | [记忆库页面](src/pages/MemoryVaultPage.tsx)、[读取视图](src/pages/MemoryReadingViews.tsx)、[自动召回](src/storage/memoryRecall.ts)、[记忆实现](docs/features/memory.md) | 验证提取后进入待审核、核心记忆注入、来源可追溯、书签跳回原消息、会话压缩和每日摘要各自可读。涉及表或 RPC 时检查目标项目的迁移状态。 |
+| 语音与通话 | [VoiceSettings](src/pages/settings/VoiceSettings.tsx)、[TTS 配置](src/storage/ttsConfig.ts)、[TTS 函数](supabase/functions/tts/index.ts) | 区分模型列表拉取、语音合成、语音识别和通话。检查供应商配置保存与原生端重启后读回。 |
+| 通知与 VPS | [服务设置](src/pages/settings/ServiceSettings.tsx)、[维护页](src/pages/ServiceMaintenancePage.tsx)、[VPS 入口](vps/index.js)、[后台轮询配置](capacitor.config.ts) | 先确认消息是否已写入，再查本地通知、Web Push 或 Android 轮询。记录前台、锁屏、清理后台和强制停止各自的结果。 |
+
+### 数据与配置的边界
+
+- **Supabase** 保存聊天、记忆、书签、摘要和用户同步设置。改数据结构时核对基础 schema、增量迁移和目标项目上的 RLS。单账号部署的前提见 [Supabase 项目要求](#supabase-项目要求)。
+- **设备本地** 保存供应商凭据、设备偏好、布局和自定义资源。重现问题时记录 Web、PWA 或 APK，别用清空本地数据来替代旧配置兼容性检查。账号登录态和部分原生设置通过 Capacitor Preferences 持久化。 [登录态存储](src/supabase/authStorage.ts) · [语音设置存储](src/storage/ttsConfig.ts)
+- **发布目标** 各自独立。Pages 产物、Android APK、Edge Functions、数据库迁移和 VPS 服务可能处于不同版本。排查时逐项确认，不把 Git 已推送当作所有环境都已更新。 [发布流程](#部署)
+
+### 验证与交接记录
+
+代码变更先跑下面两项。UI 变更再用模拟数据检查 360、390、430 px，重点覆盖入口、返回、表单保存与重新读取、键盘遮挡和列表溢出。Android 权限、锁屏通知、兼容容器和后台恢复需要实机复查。
+
+```bash
+npm run build
+node --test tests/*.cjs tests/*.mjs
+```
+
+交给下一位维护者或 AI 时，记录：
+
+1. **目标与范围**：用户想要的结果、涉及页面，以及哪些交互要保留。
+2. **当前状态**：分支、提交、工作区未提交改动、关键文件和对应数据源。
+3. **验证结果**：实际执行的命令、环境、通过和失败项，以及只能在实机或线上确认的部分。
+4. **发布状态**：已推送的提交和对应的 Actions 结果。若涉及数据库或 VPS，再记录实际应用的迁移或服务版本。
+5. **待办与复现**：从哪个入口操作、使用什么条件、预期和实际各是什么。示例用模拟数据，日志省略密钥、私聊正文和个人资料。
 
 ---
 
@@ -296,9 +354,10 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 关键表 schema：
 - 基础 schema 在 `supabase/init.sql`
 - 增量改动在 `supabase/migrations/*.sql`
-- 记忆/工具相关表（memories、memories_archive、diaries、handoff_letters、timeline、朋友圈…）+ `compression_cache` 是**单租户开放 RLS**（`USING (true) WITH CHECK (true)`，by design 因为本项目一个账号自己用）
+- `memories`、`diaries`、`handoff_letters` 和 `timeline` 的基础行级安全策略（RLS）对 `authenticated` 使用 `USING (true) WITH CHECK (true)`。这些策略只区分是否登录。聊天消息和记忆书签按 `user_id` 限制访问。 [基础策略](supabase/init.sql) · [书签策略](supabase/migrations/20261211120000_memory_workspace.sql)
+- Web 客户端使用 publishable key 或旧版 `anon` key。服务端的 `service_role` 或 secret key 只存放在服务端。部署时检查迁移中历史任务的项目地址和公钥是否属于自己的项目。
 
-Edge Functions（已部署，除 cache_keepalive / proactive_dispatch / auto_embed 外均有 `getUser()` JWT 校验；这三个走 pg_cron/trigger，`verify_jwt=false`）:
+主要 Edge Functions 与各自用途见下。部署配置以 [supabase/config.toml](supabase/config.toml) 和函数入口为准。
 - `openrouter-chat` — 聊天主入口 + compression cache
 - `openrouter-models` — 拉取模型目录
 - `memory-extract` — 从对话提候选记忆（自定义中转站需自带 key，env key 只发默认 OpenRouter base）
@@ -313,9 +372,7 @@ Edge Functions（已部署，除 cache_keepalive / proactive_dispatch / auto_emb
 - `search_stickers` — 表情包关键词搜索（JWT 校验 + `user_id` 过滤）：按 `query`（同时 ilike `name` 和 `description` 视觉描述）和可选 `pack` 筛选 `stickers` 表，返回 `{stickers:[{name,url,pack,description}]}`，最多 20 条
 - `proactive_dispatch` — 预约主动消息服务端兜底派发（pg_cron 每 5min，**纯数据库操作、零 LLM token**）：扫 `proactive_queue` 到点未发的行，原子抢占（`UPDATE … WHERE sent=false`）后写进 `messages`，touch session，并把这条消息追加进 `cache_keepalive_state.body.messages`，让保活 ping 把它也维护进缓存（用户下次真实聊天不冷写）。transient 类若用户在排程后已活跃则跳过投递，persist 类（叫醒等）只在 `fire_at` 后回复才跳过
 - `autonomous_wake` — 自主唤醒 **Agent 循环**（function-calling，`MAX_TOOL_ITERS=6`）：cron 到点、过四道闸（enabled / 今日次数 / 安静时段 / 你在场就让路）后跑一轮——能 `web_search` 上网 + 读记忆/随笔/存档/朋友圈/健康/时间轴任意数据，`finish` 给出当天 `mood` + 下次几点醒；产出写 `essays`/`assistant_posts`/`daily_moods`（不写聊天，想冒泡才走 `proactive_queue`），醒来还读得到你今天写的心情。**模型走 `autonomous_state.wake_provider`**（`openrouter` 或中转 `relay`，中转用 Supabase 密钥 `RELAY_BASE_URL`/`RELAY_API_KEY`，缺失/打不通/25s 超时自动回退 OR），每天次数 = `max_wakes_per_day`（设置页可调）
-- `proactive_peek` — 后台轮询专用（`verify_jwt=false`，靠 `autonomous_state.peek_secret` 校验，body `{secret, since}`）：返回 `messages` 里 role=assistant & `meta.provider='server'` 且 `created_at>since` 的新消息，给 `@capacitor/background-runner`（App 关着 ~15min 轮询）拉去弹通知
-
-> 旧 FCM 推送（`send_proactive_push` 函数 + `fcm_tokens` 表）、自发主动消息（`poll_proactive` 函数 + 服务端空闲调 LLM 那套）均已移除——主动消息现在只剩"工具预约"一种：本地通知（`@capacitor/local-notifications`）+ 服务端 `proactive_dispatch` 写库兜底。
+- `proactive_peek` — 后台轮询专用（`verify_jwt=false`，靠 `autonomous_state.peek_secret` 校验，body `{secret, since}`）：返回 `messages` 里 role=assistant & `meta.provider='server'` 且 `created_at>since` 的新消息，给 `@capacitor/background-runner`按系统调度拉取，设备允许时弹通知
 
 DB 函数:
 - `search_memories_hybrid(query_embedding, query_keywords, filter_table?, ...)` — 跨表混合检索（向量召回 + 关键词 ILIKE 召回，RRF 融合 + 时间近度小加权）
@@ -335,14 +392,15 @@ DB 函数:
 - Secrets：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`
 
 ### Edge Functions（自动部署）
-- push 到 main 且 `supabase/functions/**` 有改动 → GitHub Actions 自动部署
+- 推送 `main`，且函数代码、配置或相关工作流有改动时触发。共享代码及 Supabase 配置变化会扩大部署范围。
+- SQL 迁移单独执行。
 - Secrets：`SUPABASE_ACCESS_TOKEN`、`SUPABASE_PROJECT_REF`
 
 ### Android APK (Capacitor)
 - push 到 main 或打 `v*` tag 触发 build
-- **签名 release APK**（稳定 keystore），覆盖安装数据不丢
+- 使用同一应用 ID 和签名密钥时，可按 Android 的升级规则覆盖安装
 - CI 验证 keystore：ASCII 密码预检 + `keytool -certreq` 私钥校验
-- 产物在 Actions → Artifacts → `nimbus-chat-apk`
+- 产物见 Actions 的 `nimbus-chat-apk` 或 [GitHub Releases](https://github.com/cocoRaina/Nimbus-Chat/releases)。滚动版文件名是 `nimbus-chat-latest.apk`。
 
 所需 GitHub Secrets:
 - `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS`
@@ -369,7 +427,7 @@ DB 函数:
 - `@capacitor/app`, `@capacitor/device`, `@capacitor/status-bar`, `@capacitor/splash-screen` — 基础生命周期 / 设备信息 / 状态栏 / 启动屏
 - `@capacitor/geolocation` — 天气定位
 - `@capacitor/local-notifications` — 主动消息（本地通知）
-- `@capacitor/background-runner` — 后台轮询（WorkManager ~15min 跑 `runners/proactive.js` 拉 `proactive_peek` 弹通知，App 关着也收沈暮消息）
+- `@capacitor/background-runner` — 后台轮询（WorkManager 按系统调度运行 `runners/proactive.js`）
 - `@capgo/capacitor-health` — Health Connect 读取
 - `@capacitor/haptics` — 震动反馈
 - `@capacitor/share` — 长按菜单 → 分享
@@ -386,13 +444,13 @@ DB 函数:
 <details><summary>展开文件树（宽 ASCII + 长注释，手机端默认折叠）</summary>
 
 ```
-vps/                           # VPS 后端服务（Express API + pm2，23 个工具的服务端 + MCP 桥接）
+vps/                           # VPS 后端服务（Express API + pm2，工具服务端与 MCP 桥接）
 │   ├── index.js               # 主入口：Express 路由 + Puppeteer 池 + 审批队列 + cron
-│   ├── .env                   # 环境变量（Supabase / GitHub / OpenRouter / 中转 key）
+│   ├── .env.example           # VPS 环境变量模板
 │   └── package.json
 │
 src/
-├── App.tsx                    # 主路由 + sendMessage + 62 个工具循环 + MCP 动态工具 + 锁定记忆注入 + 每条健康快照注入
+├── App.tsx                    # 主路由 + sendMessage + 工具循环 + MCP 动态工具 + 锁定记忆注入 + 每条健康快照注入
 ├── tools/
 │   └── definitions.ts         # 所有 TOOL_* schema 定义（拆出来减肥 App.tsx）
 ├── plugins/
@@ -483,14 +541,13 @@ android/app/src/main/res-crab/drawable-nodpi/   # Clawd 螃蟹精灵帧（24 动
 
 ## 已知限制 / 未做
 
-- **白天只有早晨第一条冷写** — 安静时段（00:00–08:00 北京）不 ping，缓存夜里过期；早上第一条消息冷写一次（~¥1.5），之后 ping 全天跟随、中途聊天自动后延，直到午夜。每天固定成本：¥1.32 冷写 + ~¥1.3 全天热读 ping ≈ ¥2.6，无午后额外冷写。安静时段除了省钱还顺带**防熬夜**：深夜聊天没缓存保温、每条都冷写更贵，等于给夜聊加了点「摩擦」劝退。见 [caching.md §9](docs/caching.md)
-- **单租户 RLS** — 工具表用开放策略，只适合一个账号自用
+- **缓存保活** — 定时保活有安静时段，缓存可能在间隔过长、前缀改变或中转切换时失效。命中率和费用以实测用量为准。 [保活实现](docs/caching.md)
+- **单账号部署** — 多账号部署前请核对各表的 RLS，见 [Supabase 项目要求](#supabase-项目要求)。
 - **iOS** — 通知 / 状态栏 / 硬件返回键都有 Android-only 守卫，未测试 iOS
 - **原生 dialog** — 绝大部分已用 `ConfirmDialog` 替换；偶有遗漏页面仍用 `window.confirm`
 
 ## 历史 / 想做但暂缓
 
-- 🎤 ~~内置语音输入~~ → **已实装**：MediaRecorder + SiliconFlow SenseVoiceSmall 方案，`@capacitor-community/speech-recognition` 已移除（Android 11+ 静默失效）
 - 暗黑模式 — 试过，各页面硬编码颜色太分散，做一半撤了
 - 端到端加密消息存储
 - Anthropic Code Execution 工具（需要 BYOK 直连）
