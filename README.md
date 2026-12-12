@@ -3,6 +3,8 @@
 > **来源说明与致谢**
 >
 > Nimbus Chat 是个人维护的二次开发项目，基于串串老师的 Nibble-Chat 修改和扩展。记忆书签、召回记录与可撤销的主题总结参考了琥珀之心（Amber Heart）的功能设计。感谢原作者公开分享项目与实现思路。上游代码及第三方素材的许可依各自项目的条款。 [Nibble-Chat](https://github.com/chuan-101/Nibble-Chat) · [琥珀之心](https://github.com/lixiaomeng-eng/amber-heart-memory) · [第三方素材说明](THIRD_PARTY_NOTICES.md)
+>
+> 首页天气使用 Bas Milius 的 Meteocons 线稿 SVG（MIT）。选用的图标随 Nimbus 打包，天气数据继续由和风天气或 Open-Meteo 提供。 [Meteocons](https://github.com/basmilius/meteocons) · [许可证](THIRD_PARTY_NOTICES.md#meteocons-weather-icons)
 
 自托管的私人 AI 陪伴 App —— 一个能记住你、写日记、主动给你发消息的 Claude。
 
@@ -18,9 +20,10 @@
 
 ## Blue Hour 界面
 
-- **Home**：四列小组件桌面，支持自定义首页布局、壁纸、头像和纪念日。
-- **Chat**：打开最近会话，从会话列表切换对话。保留流式回复、折叠思考和工具卡片。
-- **Life**：从日常、收藏、回忆三个分组进入打卡、健康、朋友圈、相册、玩具库、随笔、记忆库、日记、交接信和时间轴。右上角齿轮打开设置。
+- **Home** 提供四列小组件桌面，支持自定义布局、壁纸、头像和纪念日。天气卡按天气代码区分晴夜、阴天、阵雨、雷雨、雾和雪等，开启减少动态效果时使用静态图标。
+- **Chat** 打开最近会话，支持流式回复、折叠思考、工具卡片和可保存的文件附件。
+- **Life** 从日常、收藏、回忆三个分组进入 Memo、打卡、健康、朋友圈、相册、玩具库、随笔、记忆库、日记、交接信和时间轴。右上角齿轮打开设置。
+- **开屏动画** 在 Android APK 和独立窗口运行的 PWA 中，从默认首页冷启动时播放。画面随屏幕适配，约 1.8 秒后淡入实际页面。
 
 **VPS 维护**在 **Life → 设置 → 服务与诊断**。配置 HTTPS 地址后可检查服务与端口。如果 VPS 的 HTTPS 入口仍可访问，可在确认后尝试恢复 Nimbus API 或在配置检查通过后重载 Nginx。
 
@@ -43,7 +46,7 @@
 
 ### 1. 创建 Supabase 项目
 
-[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表及其用户级访问策略由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。
+[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表和主题总结由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。跨设备使用 Memo 前需要应用 [Memo 迁移](supabase/migrations/20261212154458_memo_items.sql)。
 
 **按个人单账号部署。** 建立自己的账号后，在 Supabase Auth 关闭新用户注册和匿名登录。记忆、日记、交接信和时间轴的现有策略允许已认证账号访问全表。开放给其他账号之前，应先完成数据隔离和权限检查。详见下文 [Supabase 项目要求](#supabase-项目要求)。
 
@@ -96,7 +99,7 @@ cd android && ./gradlew assembleDebug
 
 ### 🔌 多 LLM 提供商
 - **OpenRouter**（主），走 BYOK 或 OR 账户
-- **任意 OpenAI 兼容中转站**（备用，从 base URL 自动派生显示名，例如 "treegpt" / "msuicode"）
+- **自定义中转站**支持 OpenAI、Anthropic 和 Gemini 三种 API 格式。中转站需支持选定的协议和模型。
 - 设置 → 聊天 → 模型与 API 切换；可存多套中转「预设」一键切换
 - 压缩 summarizer 可独立选 provider（聊天走中转，摘要走 OR 免费模型）
 
@@ -133,7 +136,7 @@ cd android && ./gradlew assembleDebug
 - **engawa**（~15 工具）：NASA 每日天文图（apod）、arXiv 最新论文（arxiv_new）、每日艺术品（daily_art）、每日诗词（daily_poem）、历史上的今天（on_this_day）、RSS 阅读（rss_read）、信息源书架（shelf / shelf_add / shelf_remove / shelf_suggest）、今晚星空（sky_tonight）、网页阅读（web_read）
 - **高德地图**（~12 工具）：地理编码（amap_geocode）、POI 搜索/周边/详情/排行（amap_poi_*）、路径规划·驾车/公交/步行/骑行（amap_direction_*）、测距（amap_distance）、天气（amap_weather）、IP 定位（amap_ip_location）
 
-聊天里显示为可折叠工具卡片。
+聊天里显示为可折叠工具卡片。小机可以用 `manage_checklist` 读写 Memo，用 `write_chat_file` 生成可保存的文本文件。
 → 详见 [docs/features/tools.md](docs/features/tools.md)
 
 ### 💰 Prompt Caching 与会话压缩
@@ -197,6 +200,11 @@ Claude 能给你**放指定的歌**：`play_music` 走 `netease_search` Edge Fun
 底部 **Chat** 默认打开最近会话，聊天抽屉可切换到其他会话。支持流式回复、双侧头像、分组时间戳、长按菜单、图片和表情。思考和工具调用按实际顺序显示，可折叠查看。长按文字可以收藏书签，附带召回记录的消息可以查看该轮相关记忆。
 → 详见 [聊天 UI](docs/features/chat-ui.md)
 
+### 聊天文件与 Memo
+
+- 在聊天输入栏选择 **＋ → 文件**，可发送 UTF-8 文本文件，例如 TXT、Markdown、CSV、JSON 和源代码。每条消息最多 3 个，每个最多 24 KB。文件卡片单独成组，和文字气泡分开。也可以让小机生成文本文件，再从卡片上保存。
+- **Life → 日常 → Memo** 打开备忘录。待办始终排在已完成事项上方，勾选可完成，取消勾选可重新打开。登录后，你和小机共享 Supabase 上的同一份清单。旧版存在当前设备上的同账号待办会在新版首次使用时导入。
+
 ### 🎤 语音消息（双向）
 - **你发语音**：输入栏左侧 🔊 切语音模式 → 按住说话 → 松手直发。SiliconFlow SenseVoiceSmall 转录（复用向量 key，免费）→ 转录文字发给 AI，情绪写入 attachment.emotion。消息气泡有「转文字」按钮按需展开。
 - **AI 发语音**：AI 用 `[voice]…[/voice]` 包起来的内容渲染成微信式语音条（点播才合成、可转文字、未配置时降级为文字）。两家供应商二选一：**MiniMax**（中文最稳）或 **ElevenLabs v3**（最拟真，支持 `[laughs]`/`[sighs]` 等语气标签）。配置走原生存储（Capacitor Preferences），不受 localStorage 配额影响。
@@ -219,7 +227,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 ### 🧷 表情包 + 连发
 - **连发**：像 IM 一样一口气发好几条（文字、表情包都行），停顿 2.5 秒没新动作后 AI 才一次性把这一批一起回（`queueUserMessage` debounce）。**正在输入框打字也算"动作"**，会把定时器推后，所以打下一条时 AI 不会抢答。
 - **表情包**：你和 AI 共用一套贴纸，用 `[sticker:名字]` 引用。输入栏 🧷 按钮打开 **LINE 风格表情面板**（分 tab：「我的」= 本地导入，其余 tab = Supabase 远端表情包合集），4 列网格可滚动，导入/发送/删除。AI 用 `search_stickers` 工具按关键词搜库（不靠预注入的名字列表，避免系统 prompt 臃肿），找到名字后写 `[sticker:名字]` 自然发出。**导入时可点「🪄 小机自动命名」让它逐张看图起名 + 写视觉描述**（走当前渠道视觉，按钮触发不自动；旧表情有「一键补描述」），`search_stickers` 连描述一起搜 → 它按情绪短语和「图里画的啥」双重命中，不再靠名字瞎猜。详见 [docs/features/chat-ui.md](docs/features/chat-ui.md)
-- **附件面板（微信风格）**：输入栏 `+` 打开底部面板，📷 拍照（APK 走 `@capacitor/camera` 原生相机）/ 🖼 从相册。
+- **附件面板**通过输入栏的 `+` 打开，提供「拍照」「从相册」「文件」三个线稿入口。Android APK 的相机和相册使用原生选择器。
 
 ---
 
@@ -274,7 +282,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 
 ### 数据与配置的边界
 
-- **Supabase** 保存聊天、记忆、书签、摘要和用户同步设置。改数据结构时核对基础 schema、增量迁移和目标项目上的 RLS。单账号部署的前提见 [Supabase 项目要求](#supabase-项目要求)。
+- **Supabase** 保存聊天、记忆、书签、摘要、Memo 和用户同步设置。改数据结构时核对基础 schema、增量迁移和目标项目上的 RLS。单账号部署的前提见 [Supabase 项目要求](#supabase-项目要求)。
 - **设备本地** 保存供应商凭据、设备偏好、布局和自定义资源。重现问题时记录 Web、PWA 或 APK，别用清空本地数据来替代旧配置兼容性检查。账号登录态和部分原生设置通过 Capacitor Preferences 持久化。 [登录态存储](src/supabase/authStorage.ts) · [语音设置存储](src/storage/ttsConfig.ts)
 - **发布目标** 各自独立。Pages 产物、Android APK、Edge Functions、数据库迁移和 VPS 服务可能处于不同版本。排查时逐项确认，不把 Git 已推送当作所有环境都已更新。 [发布流程](#部署)
 
@@ -317,6 +325,7 @@ node --test tests/*.cjs tests/*.mjs
             │           compression_cache, user_posts, user_replies,
             │           assistant_posts, assistant_replies, memories,
             │           memories_archive, memory_entries, memory_extract_log,
+            │           memory_bookmarks, memory_topic_summaries, memo_items,
             │           diaries, handoff_letters, timeline,
             │           period_tracking, health_data, essays, usage_logs,
             │           cache_keepalive_state, proactive_queue, stickers,
@@ -356,7 +365,7 @@ node --test tests/*.cjs tests/*.mjs
 关键表 schema：
 - 基础 schema 在 `supabase/init.sql`
 - 增量改动在 `supabase/migrations/*.sql`
-- `memories`、`diaries`、`handoff_letters` 和 `timeline` 的基础行级安全策略（RLS）对 `authenticated` 使用 `USING (true) WITH CHECK (true)`。这些策略只区分是否登录。聊天消息和记忆书签按 `user_id` 限制访问。 [基础策略](supabase/init.sql) · [书签策略](supabase/migrations/20261211120000_memory_workspace.sql)
+- `memories`、`diaries`、`handoff_letters` 和 `timeline` 的基础行级安全策略（RLS）对 `authenticated` 使用 `USING (true) WITH CHECK (true)`。这些策略只区分是否登录。聊天消息、记忆书签和 Memo 按 `user_id` 限制访问。 [基础策略](supabase/init.sql) · [书签策略](supabase/migrations/20261211120000_memory_workspace.sql) · [Memo 策略](supabase/migrations/20261212154458_memo_items.sql)
 - Web 客户端使用 publishable key 或旧版 `anon` key。服务端的 `service_role` 或 secret key 只存放在服务端。部署时检查迁移中历史任务的项目地址和公钥是否属于自己的项目。
 
 主要 Edge Functions 与各自用途见下。部署配置以 [supabase/config.toml](supabase/config.toml) 和函数入口为准。
@@ -440,7 +449,7 @@ Codex Studio 已从 VPS 网关移除。已部署的 VPS 要拉取新版并重启
 - `@capacitor/haptics` — 震动反馈
 - `@capacitor/share` — 长按菜单 → 分享
 - `@capacitor/network` — 离线条状态监听
-- `@capacitor/camera` — 附件面板 📷 拍照 / 🖼 相册
+- `@capacitor/camera` 用于 Android 附件面板的「拍照」和「从相册」。
 - **自定义 `MediaControl` plugin** — `play_music` 发 `ACTION_VIEW` Intent 拉起网易云 deep link；`control_media` / `get_now_playing` 走媒体会话（有通知使用权时 `MediaController` 精准控制 + 读元数据，无权限时降级 `AudioManager.dispatchMediaKeyEvent`）。配套空壳 `NotificationListenerService`（`NowPlayingListener`）做通知使用权开关
 - **自定义 `EnvState` plugin** — 本机读取环境状态注入聊天上下文：铃声（`AudioManager.getRingerMode`）、音频输出 + 蓝牙设备名（`AudioManager.getDevices`，`getProductName` 守卫 API 30+）、网络传输（`ConnectivityManager`，仅 Wi-Fi/流量，不读 SSID）。全同步读取，无后台/无轮询
 - `@capacitor/preferences` — Supabase 登录态的原生持久化存储（杀进程不丢 refresh token，见 `src/supabase/authStorage.ts`）
