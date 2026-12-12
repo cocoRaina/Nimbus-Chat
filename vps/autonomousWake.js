@@ -144,32 +144,6 @@ const parseJsonLoose = (text) => {
 }
 
 
-const sendWechatMessage = async (text, gatewayUrl, gatewayToken, wechatUserId) => {
-  if (!gatewayUrl || !gatewayToken || !wechatUserId) return '（微信通道未配置）'
-  try {
-    const r = await fetch(gatewayUrl + '/tools/invoke', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + gatewayToken,
-      },
-      body: JSON.stringify({
-        tool: 'message',
-        args: {
-          action: 'send',
-          channel: 'openclaw-weixin',
-          target: wechatUserId,
-          message: text.slice(0, 800),
-        },
-      }),
-    })
-    if (!r.ok) return '（微信发送失败 ' + r.status + '）'
-    const data = await r.json()
-    return data?.ok ? '已通过微信发给她' : '（微信发送异常）'
-  } catch (e) {
-    return '（微信通道出错：' + String(e).slice(0, 100) + '）'
-  }
-}
 
 const buildTools = (canMessageHer) => {
   const readTools = [
@@ -185,7 +159,7 @@ const buildTools = (canMessageHer) => {
     { name: 'write_essay', desc: '写一篇只给自己的随笔（想写才写，别硬凑）', params: { title: { type: 'string' }, content: { type: 'string' }, topic: { type: 'string', description: '可选，主题标签' } }, req: ['title', 'content'] },
     { name: 'post_moment', desc: '发一条短短的朋友圈（她能看到）', params: { text: { type: 'string' } }, req: ['text'] },
     ...(canMessageHer
-      ? [{ name: 'message_her', desc: '主动给她发一条消息。channel="app"走前端弹窗，channel="wechat"走微信。真想她/有话说才发', params: { text: { type: 'string' }, channel: { type: 'string', description: '"app"（前端）或 "wechat"（微信），默认 app', enum: ['app', 'wechat'] } }, req: ['text'] }]
+      ? [{ name: 'message_her', desc: '主动给她发一条消息，走App弹窗。真想她/有话说才发', params: { text: { type: 'string' } }, req: ['text'] }]
       : []),
     { name: 'finish', desc: '结束这次醒来。必须最后调用一次。mood=【一句短碎碎念】（她 Musings 页会看到，就一两句、随口说的——可以是心情、念头、吐槽、观察、什么都行，不一定跟心情有关；长感想用 write_essay 写随笔，别塞这儿）；next_wake_hours=你想过几小时再醒来（1–8）', params: { mood: { type: 'string', description: '一句碎碎念（心情/念头/吐槽/观察都行）' }, next_wake_hours: { type: 'number' }, tomorrow_wake_time: { type: 'string', description: '如果准备休息到明早，填写明天北京时间 08:00–11:59 的 HH:mm；未填写则沿用小时计划。' }, continue_next_time: { type: 'string', description: '可选，只给下次独处留的一句提醒。真的还想接着查或想某件事时才填，最多 160 字。' } }, req: ['mood', 'next_wake_hours'] },
   ]
@@ -207,9 +181,6 @@ async function runWake({ force = false } = {}) {
   const RELAY_BASE_URL = process.env.RELAY_BASE_URL || ''
   const RELAY_API_KEY = process.env.RELAY_API_KEY || ''
   const SUPABASE_URL = process.env.SUPABASE_URL || ''
-  const OPENCLAW_GATEWAY_URL = (process.env.OPENCLAW_GATEWAY_URL || '').replace(/\/+$/, '')
-  const OPENCLAW_GATEWAY_TOKEN = process.env.OPENCLAW_GATEWAY_TOKEN || ''
-  const WECHAT_USER_ID = process.env.WECHAT_USER_ID || ''
   const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
@@ -253,13 +224,7 @@ async function runWake({ force = false } = {}) {
     const { data: lastUser } = await supa
       .from('messages').select('created_at').eq('role', 'user')
       .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    const { data: lastWxUser } = await supa
-      .from('wechat_messages').select('created_at').eq('role', 'user')
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    const lastUserTime = Math.max(
-      lastUser?.created_at ? new Date(lastUser.created_at).getTime() : 0,
-      lastWxUser?.created_at ? new Date(lastWxUser.created_at).getTime() : 0,
-    )
+    const lastUserTime = lastUser?.created_at ? new Date(lastUser.created_at).getTime() : 0
     if (lastUserTime > 0 && now.getTime() - lastUserTime < PRESENCE_QUIET_MIN * 60000) {
       await patchState({ next_wake_at: new Date(now.getTime() + 60 * 60000).toISOString(), busy: false })
       return { ran: false, skipped: 'user present' }
@@ -423,21 +388,6 @@ async function runWake({ force = false } = {}) {
           const text = String(args.text ?? '').trim()
           if (!text) return '（内容空了）'
           if (!canMessageHer || messagedHer) return '（今天主动找她的次数用完了，或这次已经发过了）'
-          const ch = String(args.channel ?? 'app').toLowerCase()
-          if (ch === 'wechat') {
-            const result = await sendWechatMessage(text, OPENCLAW_GATEWAY_URL, OPENCLAW_GATEWAY_TOKEN, WECHAT_USER_ID)
-            if (result.includes('已通过微信')) {
-              messagedHer = text.slice(0, 60)
-              // 存一份到 wechat_messages 方便下次醒来看到
-              await supa.from('wechat_messages').insert({
-                role: 'assistant',
-                content: text.slice(0, 800),
-                session_id: 'autonomous-wake',
-                created_at: new Date().toISOString(),
-              }).catch(() => {})
-            }
-            return result
-          }
           const { error } = await supa.from('proactive_queue').insert({
             user_id: userId, session_id: targetSession, text: text.slice(0, 800),
             fire_at: now.toISOString(), persist: false, sent: false,
@@ -480,8 +430,28 @@ async function runWake({ force = false } = {}) {
     ? String(state.mood).trim()
     : '（还没有上一条，随你此刻的心境来）'
   const previousThought = typeof state?.next_thought === 'string' ? state.next_thought.trim().slice(0, 160) : ''
+  // 醒来先知道：现在几点几分、她多久没说话了（App + 微信取最近一条）
+  const fmtClock = (d) => new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(d)
+  const nowClock = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(now)
+  let silenceLine = '（查不到她上次说话的时间）'
+  try {
+    const { data: lu } = await supa.from('messages').select('created_at').eq('role', 'user')
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const t = lu?.created_at ? new Date(lu.created_at).getTime() : 0
+    if (t > 0) {
+      const mins = Math.max(0, Math.floor((now.getTime() - t) / 60000))
+      const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60
+      const span = (d ? `${d}天` : '') + (h ? `${h}小时` : '') + (d ? '' : `${m}分钟`)
+      silenceLine = `她已经 ${span || '不到1分钟'} 没说话了（最后一句在 ${fmtClock(new Date(t))}）`
+    }
+  } catch { /* 查不到就算了，不影响醒来 */ }
+
   const firstUser =
-    `[现在]\n${todayKey} ${beijingWeekday(now)} ${beijingHour(now)}点\n\n[你四维情绪]\n${moodLine}\n\n[你上次留下的碎碎念]\n${lastMoodLine}\n\n[她今天写的心情]\n${herMoodToday}\n\n[你俩最近聊的]\n${recentConvo}` +
+    `[现在]\n${todayKey} ${beijingWeekday(now)} ${nowClock}（北京时间）\n${silenceLine}\n\n[你四维情绪]\n${moodLine}\n\n[你上次留下的碎碎念]\n${lastMoodLine}\n\n[她今天写的心情]\n${herMoodToday}\n\n[你俩最近聊的]\n${recentConvo}` +
     (previousThought ? `\n\n[上次留给自己的念头]\n${JSON.stringify(previousThought)}` : '')
 
   const tools = buildTools(canMessageHer)
