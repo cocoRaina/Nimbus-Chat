@@ -4,7 +4,12 @@ buildscript {
     
     repositories {
         google()
-        mavenCentral()
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            // The direct Maven Central endpoint can rate-limit GitHub runners.
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
+        }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
@@ -20,7 +25,12 @@ apply from: "variables.gradle"
 allprojects {
     repositories {
         google()
-        mavenCentral()
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            // The direct Maven Central endpoint can rate-limit GitHub runners.
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
+        }
     }
 }
 
