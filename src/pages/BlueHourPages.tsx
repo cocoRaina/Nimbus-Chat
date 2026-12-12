@@ -144,7 +144,7 @@ const profileGroups = [
 export function ProfilePage({ user }: { user: User | null }) {
   const goBack = useAppBack('/life')
   const name = user?.user_metadata?.display_name
-  const displayName = typeof name === 'string' && name.trim() ? name.trim() : '我的资料'
+  const displayName = typeof name === 'string' ? name.trim() : ''
 
   return (
     <main className="blue-page blue-simple blue-settings" data-nimbus-scroll="profile">
@@ -161,9 +161,7 @@ export function ProfilePage({ user }: { user: User | null }) {
             <LocalAvatar storageKey="syzygy-homepage-avatar" alt="沈暮的头像" uploadLabel="上传沈暮头像" />
           </div>
         </div>
-        <div>
-          <h2>{displayName}</h2>
-        </div>
+        {displayName && <h2>{displayName}</h2>}
       </section>
       <nav className="blue-profile-groups" aria-label="设置">
         {profileGroups.map(({ label, keys }) => (

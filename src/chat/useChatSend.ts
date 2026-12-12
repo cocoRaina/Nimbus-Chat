@@ -45,7 +45,7 @@ import {
 } from '../storage/proactiveNotification'
 import { fetchOpenRouter } from '../api/openrouter'
 import { convertOpenAiRequestToAnthropic } from '../api/anthropic'
-import { getActiveProvider, getProviderConfig } from '../storage/apiProvider'
+import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from '../storage/apiProvider'
 import { ensureImageCaption, getImageCaption } from '../storage/imageCaptions'
 import { fetchAutoRecall, releaseInjectedRecalls } from '../storage/memoryRecall'
 import {
@@ -304,6 +304,7 @@ type ChatSendOptions = {
   setIsStreaming: (streaming: boolean) => void
   setToolStatus: Dispatch<SetStateAction<string>>
   keepaliveBodyRef: RefObject<Record<string, unknown> | null>
+  keepaliveRouteRef: RefObject<string | null>
   keepaliveLastPingedAtRef: RefObject<number>
   scheduleKeepalive: () => void
   keepaliveEnabledRef: RefObject<boolean>
@@ -329,6 +330,7 @@ export function useChatSend({
   setIsStreaming,
   setToolStatus,
   keepaliveBodyRef,
+  keepaliveRouteRef,
   keepaliveLastPingedAtRef,
   scheduleKeepalive,
   keepaliveEnabledRef,
@@ -349,6 +351,9 @@ export function useChatSend({
       const fallbackSettings = createDefaultSettings(user?.id ?? 'local')
       const activeSettings = settingsRef.current ?? fallbackSettings
       const effectiveModel = resolveSessionModel(sessionId)
+      const sendConfig = getProviderConfig()
+      const geminiViaOpenAi = sendConfig.format === 'openai' && /gemini/i.test(effectiveModel)
+      const keepaliveRoute = getAnthropicKeepaliveKey(sendConfig)
       const reasoningEnabled = resolveSessionReasoning(sessionId)
       const paramsSnapshot = {
         temperature: activeSettings.temperature,
@@ -366,7 +371,7 @@ export function useChatSend({
       } catch (memErr) {
         console.warn('注入核心记忆失败', memErr)
       }
-      const willHaveTools = isToolCapableModel(effectiveModel) && Boolean(supabase)
+      const willHaveTools = (sendConfig.format === 'gemini' || isToolCapableModel(effectiveModel)) && Boolean(supabase)
       const toolActionReminder = willHaveTools
         ? '\n\n【工具 = 真实动作，必须真调用】当你打算"待会提醒她 / 晚点联系她 / 叫她起床 / 到点喊她"时，必须真的调用 schedule_proactive_message 工具，拿到 ok 才算数。只在回复里说"我设置好了 / 待会提醒你"却没调用工具，是无效的——不会真的发出任何提醒，她也收不到。放歌、记录健康/经期等同理：先真的调用对应工具，再用你的语气说话。' +
           // 写入类工具的失忆去重约定集中在这里讲一次（2026-07-22 工具瘦身）：
@@ -1078,7 +1083,7 @@ export function useChatSend({
           // BP4/HEAD never hit — only BP1 (~15k) reads, the other 62k re-reads at
           // $15/M every iteration. Compressing before the first tool call cuts the
           // context to ~20k and drops tool-iteration cost from ~$1.18 to ~$0.06.
-          const toolsEnabledForCompression = isToolCapableModel(effectiveModel) && Boolean(supabase)
+          const toolsEnabledForCompression = willHaveTools
           const effectiveTriggerRatio = toolsEnabledForCompression
             ? Math.min(activeSettings.compressionTriggerRatio, 0.35)
             : activeSettings.compressionTriggerRatio
@@ -1305,7 +1310,7 @@ export function useChatSend({
               content: `[内部系统提示] 你之前用 schedule_proactive_message 预约的「${cancelledProactive.text}」（原定 ${originalFire} 发送）因用户刚刚发新消息已自动取消。如果你判断后续仍需要这条提醒/关心，请在本次回复里重新调用 schedule_proactive_message；如果对话已经转向不再需要，就不用调。`,
             })
           }
-          const toolsEnabled = isToolCapableModel(effectiveModel) && Boolean(supabase)
+          const toolsEnabled = willHaveTools
           // Tool-calling rounds. Raised 4→8 for agent/code work (小机 running
           // code often needs read→edit→run→fix chains > 4 rounds). Ceiling is
           // ~10: each round appends ~2 blocks (tool_use + tool_result) and
@@ -1379,6 +1384,7 @@ export function useChatSend({
               userId: user?.id,
               toolsEnabled,
               reasoningEnabled,
+              geminiNative: sendConfig.format === 'gemini',
               activeSettings,
               iteration,
               maxToolIterations: MAX_TOOL_ITERATIONS,
@@ -1424,6 +1430,7 @@ export function useChatSend({
             const response = await fetchOpenRouter('/chat/completions', {
               body: requestBody,
               signal: stream.signal,
+              route: sendConfig,
             })
             if (iteration === 1) reqLatencyMs = Math.round(performance.now() - tFetch0)
             if (!response.ok) {
@@ -1439,6 +1446,8 @@ export function useChatSend({
               | { type: 'redacted_thinking'; data: string }
             > = []
             let finishReason: string | null = null
+            let geminiParts: unknown[] | undefined
+            let geminiExtraContent: unknown
 
             if (!isEventStream) {
               const payload = (await response.json()) as Record<string, unknown>
@@ -1452,6 +1461,8 @@ export function useChatSend({
                 | Record<string, unknown>
                 | undefined
               const message = (choice?.message as Record<string, unknown>) ?? choice ?? {}
+              if (sendConfig.format === 'gemini' && Array.isArray(message.gemini_parts)) geminiParts = message.gemini_parts
+              if (geminiViaOpenAi) geminiExtraContent = message.extra_content
               const content =
                 typeof message?.content === 'string'
                   ? (message.content as string)
@@ -1494,11 +1505,13 @@ export function useChatSend({
                     index?: number
                     id?: string
                     function?: { name?: string; arguments?: string }
+                    extra_content?: unknown
                   }
                   const slot = tc.index ?? idx
                   accumulatedToolCalls.set(slot, {
                     id: tc.id ?? `call_${slot}`,
                     type: 'function',
+                    ...(geminiViaOpenAi && tc.extra_content ? { extra_content: tc.extra_content } : {}),
                     function: {
                       name: tc.function?.name ?? '',
                       arguments: tc.function?.arguments ?? '',
@@ -1526,6 +1539,10 @@ export function useChatSend({
                   if (payload?.usage && typeof payload.usage === 'object') {
                     roundState.usage = payload.usage
                   }
+                  if (sendConfig.format === 'gemini' && Array.isArray(deltaPayload.gemini_parts)) {
+                    geminiParts = deltaPayload.gemini_parts
+                  }
+                  if (geminiViaOpenAi && deltaPayload.extra_content) geminiExtraContent = deltaPayload.extra_content
                   if (typeof choice?.finish_reason === 'string') {
                     finishReason = choice.finish_reason
                   }
@@ -1576,6 +1593,7 @@ export function useChatSend({
                       index?: number
                       id?: string
                       function?: { name?: string; arguments?: string }
+                      extra_content?: unknown
                     }>) {
                       const slot = rawTc.index ?? 0
                       const existing =
@@ -1589,6 +1607,7 @@ export function useChatSend({
                           type: 'function' as const,
                           function: { name: '', arguments: '' },
                         }
+                      if (geminiViaOpenAi && rawTc.extra_content) existing.extra_content = rawTc.extra_content
                       if (rawTc.id) existing.id = rawTc.id
                       if (rawTc.function?.name) existing.function.name = rawTc.function.name
                       if (typeof rawTc.function?.arguments === 'string') {
@@ -1652,6 +1671,8 @@ export function useChatSend({
                 role: 'assistant',
                 content: iterationText.length > 0 ? iterationText : null,
                 tool_calls: toolCallsArr,
+                ...(geminiParts ? { gemini_parts: geminiParts } : {}),
+                ...(geminiExtraContent ? { extra_content: geminiExtraContent } : {}),
                 ...(iterationThinkingBlocks.length > 0 ? { thinking_blocks: iterationThinkingBlocks } : {}),
               })
               await runToolCalls({
@@ -1722,6 +1743,7 @@ export function useChatSend({
               let finalResp = await fetchOpenRouter('/chat/completions', {
                 body: finalBody,
                 signal: stream.signal,
+                route: sendConfig,
               })
               // If the reasoning-enabled finalizer failed (e.g. Anthropic
               // 400s on thinking when the tool_use history has no thinking
@@ -1734,6 +1756,7 @@ export function useChatSend({
                 finalResp = await fetchOpenRouter('/chat/completions', {
                   body: plainFinalBody,
                   signal: stream.signal,
+                  route: sendConfig,
                 })
               }
               if (finalResp.ok) {
@@ -1811,6 +1834,7 @@ export function useChatSend({
                       const resp = await fetchOpenRouter('/chat/completions', {
                         body: moodRetryBody,
                         signal: stream.signal,
+                        route: sendConfig,
                       })
                       if (!resp.ok) { console.warn('[mood] 补记 HTTP 失败', resp.status); return }
                       const data = (await resp.json()) as {
@@ -1895,10 +1919,8 @@ export function useChatSend({
           // cold write — even though cache_keepalive_state + the edge function
           // already carry provider/base_url/auth_style to route relay pings.
           const activeProvider = getActiveProvider()
-          const usesNativeCache =
-            isClaudeModel(effectiveModel) &&
-            (activeProvider === 'openrouter' ||
-              getProviderConfig(activeProvider).format === 'anthropic')
+          const usesNativeCache = isClaudeModel(effectiveModel) &&
+            keepaliveRoute !== null && keepaliveRoute === getAnthropicKeepaliveKey()
           // Use the first-iteration body for keepalive (normal-mode chain,
           // HEAD at user@current). Later tool iterations create a different
           // cache chain (tool_use+tool_result in messages) that normal-mode
@@ -1906,6 +1928,7 @@ export function useChatSend({
           const keepaliveBody = roundState.firstRequest ?? roundState.lastRequest
           if (keepaliveBody && usesNativeCache) {
             keepaliveBodyRef.current = keepaliveBody
+            keepaliveRouteRef.current = keepaliveRoute
             // A successful chat IS a cache refresh — mark it so the
             // pre-warm path on chat-page entry knows the cache is hot
             // and skips the redundant ping.
@@ -1947,6 +1970,7 @@ export function useChatSend({
                       keepaliveBody as Parameters<typeof convertOpenAiRequestToAnthropic>[0],
                       { keepModelSlug: isOR },
                     )
+                    if (keepaliveRoute !== getAnthropicKeepaliveKey()) return
                     const { error } = await supabase
                       .from('cache_keepalive_state')
                       .upsert({
@@ -2084,6 +2108,7 @@ export function useChatSend({
       setIsStreaming,
       setToolStatus,
       keepaliveBodyRef,
+      keepaliveRouteRef,
       keepaliveLastPingedAtRef,
       scheduleKeepalive,
       keepaliveEnabledRef,

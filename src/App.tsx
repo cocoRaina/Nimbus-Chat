@@ -94,7 +94,7 @@ import {
 import { resolveModelId } from './utils/modelResolver'
 import { fetchOpenRouter } from './api/openrouter'
 import { convertOpenAiRequestToAnthropic } from './api/anthropic'
-import { getActiveProvider, getProviderConfig } from './storage/apiProvider'
+import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from './storage/apiProvider'
 import { syncImageCaptionsFromCloud } from './storage/imageCaptions'
 import { releaseInjectedRecalls } from './storage/memoryRecall'
 import {
@@ -230,6 +230,7 @@ const App = () => {
   // max_tokens: 0 to refresh the cache cheaply.
   const keepaliveTimerRef = useRef<number | null>(null)
   const keepaliveBodyRef = useRef<Record<string, unknown> | null>(null)
+  const keepaliveRouteRef = useRef<string | null>(null)
   const keepaliveControllerRef = useRef<AbortController | null>(null)
   // Initialise from the durable pref's in-memory value (hydrated on startup
   // below). Defaults to ON until hydration lands, then the effect syncs the
@@ -275,7 +276,7 @@ const App = () => {
           void supabase.from('cache_keepalive_state').delete().eq('user_id', user.id)
             .then(({ error }) => { if (error) console.warn('停用保活：删除服务端快照失败', error) })
         }
-      } else if (keepaliveBodyRef.current) {
+      } else if (keepaliveBodyRef.current && keepaliveRouteRef.current === getAnthropicKeepaliveKey() && keepaliveRouteRef.current) {
         // Turning ON with a cached body from the last chat: immediately start
         // the client timer and upsert the server snapshot so the cron can pick
         // it up. Without this, turning on keepalive between chats left a dead
@@ -294,6 +295,7 @@ const App = () => {
                   keepaliveBodyRef.current as Parameters<typeof convertOpenAiRequestToAnthropic>[0],
                   { keepModelSlug: isOR },
                 )
+                if (getAnthropicKeepaliveKey() !== getAnthropicKeepaliveKey(cfg)) return
                 const { error } = await supabase
                   .from('cache_keepalive_state')
                   .upsert({
@@ -1133,7 +1135,7 @@ const App = () => {
   //      survive the anthropic.ts adapter conversion anyway.
   const firePingNow = useCallback(() => {
     const snapshot = keepaliveBodyRef.current
-    if (!snapshot) return
+    if (!snapshot || !keepaliveRouteRef.current || keepaliveRouteRef.current !== getAnthropicKeepaliveKey()) return
     const pingBody: Record<string, unknown> = {
       ...snapshot,
       max_tokens: 1,
@@ -1237,6 +1239,7 @@ const App = () => {
     setIsStreaming,
     setToolStatus,
     keepaliveBodyRef,
+    keepaliveRouteRef,
     keepaliveLastPingedAtRef,
     scheduleKeepalive,
     keepaliveEnabledRef,

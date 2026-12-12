@@ -632,3 +632,93 @@
   background: transparent;
   box-shadow: none;
 }
+
+.settings-shell .settings-models {
+  padding: 18px;
+}
+
+.settings-models > h2 {
+  margin: 0 0 16px;
+  color: var(--blue-ink);
+  font-size: 18px;
+}
+
+.settings-model-group {
+  gap: 0;
+}
+
+.settings-model-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-model-section + .settings-model-section {
+  border-top: 1px solid var(--blue-divider);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+
+.settings-model-section h3 {
+  margin: 0 0 2px;
+  color: var(--blue-ink);
+  font: 700 17px/1.35 var(--font-sans);
+}
+
+.settings-model-section p { margin: 0; }
+
+.settings-model-label,
+.settings-model-section > label {
+  color: var(--blue-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-model-options {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.settings-model-options button {
+  min-height: 44px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--blue-bg);
+  color: var(--blue-ink);
+  font: 600 13px/1.25 var(--font-sans);
+}
+
+.settings-model-options button[aria-pressed="true"] {
+  background: #d8e8fc;
+  color: #164278;
+}
+
+.settings-models .settings-model-section :is(input:not([type="checkbox"]), select) {
+  border: 0;
+  background: var(--blue-bg);
+}
+
+.settings-model-key { display: flex; gap: 8px; align-items: center; }
+.settings-model-key input { flex: 1 1 0; width: 0; }
+.settings-model-actions { margin-top: 0; }
+.settings-model-default { display: grid; gap: 6px; }
+.settings-model-input-row { display: flex; flex-wrap: wrap; }
+.settings-model-input-row > label { flex-basis: 100%; }
+.settings-model-input-row :is(input, select) { flex: 1 1 100px; min-width: 0; }
+
+.settings-model-disclosure > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  color: var(--blue-muted);
+  cursor: pointer;
+}
+
+.settings-model-disclosure > summary::-webkit-details-marker { display: none; }
+.settings-model-disclosure[open] > summary .settings-card-chevron { transform: rotate(90deg); }
+.settings-model-disclosure[open] > summary { margin-bottom: 4px; }

@@ -78,6 +78,7 @@ export type StreamingToolCall = {
   id: string
   type: 'function'
   function: { name: string; arguments: string }
+  extra_content?: unknown
 }
 
 type CacheControlMarker = { type: 'ephemeral'; ttl?: string }
@@ -99,6 +100,8 @@ export type ChatRequestMessage =
       role: 'assistant'
       content: string | null
       tool_calls?: StreamingToolCall[]
+      gemini_parts?: unknown[]
+      extra_content?: unknown
       // Native thinking blocks (verbatim, with signature) — consumed by
       // convertOpenAiRequestToAnthropic, ignored on the OpenAI-compat path.
       thinking_blocks?: ReplayThinkingBlock[]
@@ -327,7 +330,7 @@ const markUserMessageForCaching = (
 
 
 export const isToolCapableModel = (model: string) =>
-  /claude|anthropic|gpt-4|gpt-5|openai\//i.test(model)
+  /claude|anthropic|gemini|gpt-4|gpt-5|openai\//i.test(model)
 
 export const isClaudeModel = (model: string) => /claude|anthropic/i.test(model)
 
@@ -352,6 +355,7 @@ type ChatRequestOptions = {
   userId?: string
   toolsEnabled: boolean
   reasoningEnabled: boolean
+  geminiNative: boolean
   activeSettings: UserSettings
   iteration: number
   maxToolIterations: number
@@ -359,7 +363,7 @@ type ChatRequestOptions = {
 
 export async function buildChatRequest({
   effectiveModel, sessionId, cachedMessages, paramsSnapshot, isFirstMessageInSession,
-  userId, toolsEnabled, reasoningEnabled, activeSettings, iteration, maxToolIterations,
+  userId, toolsEnabled, reasoningEnabled, geminiNative, activeSettings, iteration, maxToolIterations,
 }: ChatRequestOptions) {
   const requestBody: Record<string, unknown> = {
     model: effectiveModel,
@@ -462,8 +466,10 @@ export async function buildChatRequest({
   const thinkingActive =
     reasoningEnabled &&
     !activeSettings.manualThinkingOnly &&
-    supportsNativeThinking(effectiveModel)
-  if (thinkingActive) {
+    !geminiNative && supportsNativeThinking(effectiveModel)
+  if (geminiNative) {
+    if (reasoningEnabled && !activeSettings.manualThinkingOnly) requestBody.reasoning = { includeThoughts: true }
+  } else if (thinkingActive) {
     requestBody.reasoning = { max_tokens: toolThinkingBudget }
     const currentMaxTokens =
       typeof requestBody.max_tokens === 'number' ? requestBody.max_tokens : 0

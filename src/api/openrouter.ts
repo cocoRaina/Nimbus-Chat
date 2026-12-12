@@ -1,6 +1,7 @@
-import { getProviderConfig, PROVIDER_MISSING_KEY_MESSAGE, type ProviderId } from '../storage/apiProvider'
+import { getProviderConfig, PROVIDER_MISSING_KEY_MESSAGE, type ProviderId, type ProviderConfig } from '../storage/apiProvider'
 import { OPENROUTER_MISSING_KEY_MESSAGE } from '../storage/openrouterKey'
 import { fetchAnthropicAsOpenAi } from './anthropic'
+import { fetchGeminiAsOpenAi } from './gemini'
 import { nativeStreamFetchOrThrow, isNativeStreamAvailable } from '../native/streamHttp'
 
 type FetchOptions = {
@@ -10,6 +11,7 @@ type FetchOptions = {
    *  by background tasks like conversation compression that should always
    *  run on OpenRouter (cheap/free summarizer models). */
   provider?: ProviderId
+  route?: ProviderConfig
 }
 
 // Kept the name fetchOpenRouter for blast-radius reasons — it now routes
@@ -17,13 +19,18 @@ type FetchOptions = {
 // Both expose OpenAI-compatible /v1/chat/completions + /v1/models.
 export const fetchOpenRouter = async (
   path: string,
-  { body, signal, provider }: FetchOptions = {},
+  { body, signal, provider, route }: FetchOptions = {},
 ): Promise<Response> => {
-  const { baseUrl, apiKey, label, id, format } = getProviderConfig(provider)
+  const { baseUrl, apiKey, label, id, format } = route ?? getProviderConfig(provider)
   if (!apiKey) {
     throw new Error(
       id === 'openrouter' ? OPENROUTER_MISSING_KEY_MESSAGE : PROVIDER_MISSING_KEY_MESSAGE(label),
     )
+  }
+
+  if (format === 'gemini') {
+    if (path === '/chat/completions' && body) return fetchGeminiAsOpenAi(baseUrl, apiKey, body, signal)
+    return fetch(baseUrl + path, { headers: { 'x-goog-api-key': apiKey }, signal })
   }
 
   // Anthropic-format provider: only chat completions get translated to
@@ -105,9 +112,9 @@ export const fetchOpenRouter = async (
 }
 
 export const fetchOpenRouterModels = async ({ forceRefresh = false } = {}) => {
-  const { id: providerId, baseUrl } = getProviderConfig()
+  const { id: providerId, baseUrl, format } = getProviderConfig()
   // Include base URL so different relay presets get isolated caches.
-  const cacheKey = `nimbus_models_cache_v2:${providerId}:${baseUrl}`
+  const cacheKey = `nimbus_models_cache_v2:${providerId}:${format}:${baseUrl}`
   const cacheTtlMs = 24 * 60 * 60 * 1000
 
   const readCache = (allowStale = false): Array<{ id: string; name?: string; context_length: number | null }> | null => {
@@ -146,7 +153,17 @@ export const fetchOpenRouterModels = async ({ forceRefresh = false } = {}) => {
       if (stale && stale.length > 0) return stale
       throw new Error(await response.text())
     }
-    const payload = (await response.json()) as { data?: Array<{ id: string; name?: string; context_length?: number | null }> }
+    const payload = await response.json() as {
+      data?: Array<{ id: string; name?: string; context_length?: number | null }>
+      models?: Array<{ name: string; displayName?: string; inputTokenLimit?: number; supportedGenerationMethods?: string[] }>
+    }
+    if (format === 'gemini') {
+      const models = (payload.models ?? [])
+        .filter(model => model.supportedGenerationMethods?.includes('generateContent'))
+        .map(model => ({ id: model.name.replace(/^models\//, ''), name: model.displayName, context_length: model.inputTokenLimit ?? null }))
+      if (models.length > 0) writeCache(models)
+      return models
+    }
     const models = Array.isArray(payload.data)
       ? payload.data.map((model) => ({
           id: model.id,

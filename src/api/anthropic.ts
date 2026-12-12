@@ -108,7 +108,7 @@ type AnthropicRequest = {
   provider?: { order?: string[]; allow_fallbacks?: boolean; [k: string]: unknown }
 }
 
-const fetchImageAsBase64 = async (
+export const fetchImageAsBase64 = async (
   url: string,
 ): Promise<{ mediaType: string; data: string } | null> => {
   try {

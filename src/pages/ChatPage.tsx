@@ -1715,14 +1715,15 @@ const ChatPage = ({
   // header menu is opened on demand so it always reflects the latest format.
   const reasoningInactiveHint = useMemo(() => {
     if (!reasoningEnabled) return null
+    const provider = getActiveProvider()
+    const format = provider === 'openrouter' ? getOpenRouterFormat() : getMsuicodeFormat()
+    if (format === 'gemini') return null
     const isClaude = /claude|anthropic/i.test(selectedModel)
     if (!isClaude) {
       return highReasoningEnabled
         ? null
         : '当前模型不是 Claude，思考链需在「设置 → 思考链」打开「高触发 Thinking」才会附加。'
     }
-    const provider = getActiveProvider()
-    const format = provider === 'openrouter' ? getOpenRouterFormat() : getMsuicodeFormat()
     const userPickedOpenAi = provider === 'openrouter' && format === 'openai'
     const useAnthropicNative =
       !userPickedOpenAi && (format === 'anthropic' || provider === 'openrouter')

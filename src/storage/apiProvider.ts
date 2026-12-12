@@ -1,7 +1,7 @@
 import { getOpenRouterApiKey } from './openrouterKey'
 
 export type ProviderId = 'openrouter' | 'msuicode'
-export type ApiFormat = 'openai' | 'anthropic'
+export type ApiFormat = 'openai' | 'anthropic' | 'gemini'
 
 const STORAGE_ACTIVE = 'nimbus_active_api_provider'
 const STORAGE_MSUI_KEY = 'nimbus_msuicode_api_key'
@@ -82,7 +82,7 @@ export const saveMsuicodeBaseUrl = (url: string) => {
 const readFormat = (key: string): ApiFormat => {
   if (typeof window === 'undefined') return 'openai'
   const v = window.localStorage.getItem(key)
-  return v === 'anthropic' ? 'anthropic' : 'openai'
+  return v === 'anthropic' || v === 'gemini' ? v : 'openai'
 }
 
 const writeFormat = (key: string, format: ApiFormat) => {
@@ -90,7 +90,8 @@ const writeFormat = (key: string, format: ApiFormat) => {
   window.localStorage.setItem(key, format)
 }
 
-export const getOpenRouterFormat = (): ApiFormat => readFormat(STORAGE_OR_FORMAT)
+export const getOpenRouterFormat = (): ApiFormat =>
+  readFormat(STORAGE_OR_FORMAT) === 'anthropic' ? 'anthropic' : 'openai'
 export const setOpenRouterFormat = (format: ApiFormat) => writeFormat(STORAGE_OR_FORMAT, format)
 export const getMsuicodeFormat = (): ApiFormat => readFormat(STORAGE_MSUI_FORMAT)
 export const setMsuicodeFormat = (format: ApiFormat) => writeFormat(STORAGE_MSUI_FORMAT, format)
@@ -144,12 +145,16 @@ export type ProviderConfig = {
 export const getProviderConfig = (id?: ProviderId): ProviderConfig => {
   const provider = id ?? getActiveProvider()
   if (provider === 'msuicode') {
+    const format = getMsuicodeFormat()
+    const base = trimSlash(getMsuicodeBaseUrl()).replace(/\/v1(?:beta)?$/, '')
     return {
       id: 'msuicode',
-      baseUrl: `${trimSlash(getMsuicodeBaseUrl())}/v1`,
+      baseUrl: format === 'gemini'
+        ? base + '/v1beta'
+        : base + '/v1',
       apiKey: getMsuicodeApiKey(),
       label: 'msuicode',
-      format: getMsuicodeFormat(),
+      format,
     }
   }
   return {
@@ -160,6 +165,12 @@ export const getProviderConfig = (id?: ProviderId): ProviderConfig => {
     format: getOpenRouterFormat(),
   }
 }
+
+// Scope in-memory keepalive requests to the exact Anthropic route that built them.
+export const getAnthropicKeepaliveKey = (config = getProviderConfig()): string | null =>
+  config.format === 'anthropic' && config.apiKey
+    ? JSON.stringify([config.id, config.baseUrl, config.apiKey])
+    : null
 
 export const PROVIDER_MISSING_KEY_MESSAGE = (label: string) =>
   `未设置 ${label} API Key，请前往 设置 页面配置后再试。`
