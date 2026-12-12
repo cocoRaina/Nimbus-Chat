@@ -1,0 +1,38 @@
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 72% 41%, #eee3f5 0%, transparent 62%),
+    linear-gradient(170deg, #dce8fa 0%, #e1e6f8 50%, #dce8fb 100%);
+}
+
+.launch-splash__stage {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  inline-size: min(100%, 105vh);
+  inline-size: min(100%, 105dvh);
+  aspect-ratio: 540 / 290;
+  transform: translateX(-50%);
+}
+
+.launch-splash__stage canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.launch-splash__glow {
+  position: absolute;
+  left: 31%;
+  top: 62%;
+  width: 30%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff9e8 0%, #fff2da80 28%, #fff3dd28 55%, transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+}
