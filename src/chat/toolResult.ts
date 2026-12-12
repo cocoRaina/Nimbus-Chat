@@ -20,6 +20,10 @@ export function buildToolResult(
   let args: unknown = {}
   let result: unknown = content
   try { args = JSON.parse(call.function.arguments || '{}') } catch { /* keep {} */ }
+  if (call.function.name === 'write_chat_file' && args && typeof args === 'object') {
+    const { name } = args as { name?: unknown }
+    args = { name }
+  }
   try { result = JSON.parse(content) } catch { /* keep string */ }
 
   return {

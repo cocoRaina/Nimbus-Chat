@@ -9,7 +9,10 @@ export type ChatSession = {
   overrideReasoning?: boolean | null
 }
 
+export type ChatFile = { type: 'file'; name: string; content: string }
+
 export type MessageAttachment =
+  | ChatFile
   | { type: 'image'; url: string; width?: number; height?: number }
   | { type: 'voice'; url: string; duration?: number; transcription?: string; emotion?: string; waveform?: number[] }
 

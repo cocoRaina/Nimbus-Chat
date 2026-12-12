@@ -1,3 +1,4 @@
+import { formatChatFiles } from '../chat/chatFiles'
 import type { ChatMessage } from '../types'
 import { fetchOpenRouter } from '../api/openrouter'
 import { supabase } from '../supabase/client'
@@ -62,7 +63,7 @@ const estimateImageTokens = (att: { width?: number; height?: number }): number =
 const estimateMessagesTokens = (messages: ChatMessage[]): number => {
   let total = 0
   for (const msg of messages) {
-    total += estimateTokens(msg.content)
+    total += estimateTokens(msg.content + formatChatFiles(msg.meta?.attachments))
     // Image attachments cost real tokens but carry no text — count them so
     // the trigger fires on time for chats with lots of images.
     for (const att of msg.meta?.attachments ?? []) {
@@ -194,7 +195,7 @@ const buildSummarizerUserPrompt = (
       // include it so tool facts (已存的记忆/已约的提醒等) survive compression
       // instead of being lost when these turns leave the recent window.
       const digest = m.meta?.toolDigest ? `[本轮已调用工具] ${m.meta.toolDigest}\n` : ''
-      return `${m.role === 'user' ? '她' : '我'}：${digest}${m.content}`
+      return `${m.role === 'user' ? '她' : '我'}：${digest}${m.content}${formatChatFiles(m.meta?.attachments)}`
     })
     .join('\n')
   // 共用的详略优先级 + 具体度要求。

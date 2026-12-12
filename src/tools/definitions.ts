@@ -643,6 +643,45 @@ export const TOOL_LOG_HEALTH = {
   },
 }
 
+export const TOOL_MANAGE_CHECKLIST = {
+  type: 'function' as const,
+  function: {
+    name: 'manage_checklist',
+    description: 'Use Memo as your own checklist for concrete tasks you want to follow up on, or tasks the user asks you to record. ' +
+      'You can list, add, complete, or reopen items. List first to obtain the exact item ID before updating, and mark an item complete only once it is done. ' +
+      'Memo does not schedule timed reminders.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'set_done'] },
+        text: { type: 'string', description: 'Task text for add, up to 160 characters' },
+        id: { type: 'string', description: 'Item ID returned by list, for set_done' },
+        done: { type: 'boolean', description: 'For set_done: true to complete, false to reopen' },
+        offset: { type: 'integer', description: 'For list: skip this many items if the previous page returned next_offset' },
+      },
+      required: ['action'],
+    },
+  },
+}
+
+export const TOOL_WRITE_CHAT_FILE = {
+  type: 'function' as const,
+  function: {
+    name: 'write_chat_file',
+    description: 'When the user asks for a downloadable text file, create a file card in this chat. ' +
+      'Use the complete file content, without surrounding code fences. Up to three files per reply; ' +
+      '24 KB of UTF-8 text per file. This does not execute code or write to a device or server path.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Filename with a text extension such as .txt, .md, .csv, .json or .py' },
+        content: { type: 'string', description: 'Complete text to save in the file' },
+      },
+      required: ['name', 'content'],
+    },
+  },
+}
+
 export const TOOL_RUN_CODE = {
   type: 'function' as const,
   function: {

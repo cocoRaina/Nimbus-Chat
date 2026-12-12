@@ -22,7 +22,9 @@ import {
   getMsuicodeFormat,
   getOpenRouterFormat,
 } from '../storage/apiProvider'
-import type { ChatMessage, ChatSession, MessageAttachment } from '../types'
+import { chatFileAccept, chatFileMaxKb, fileByteLength, fileOnlyMessage, maxChatFiles, readChatFile } from '../chat/chatFiles'
+import { saveChatFile } from '../native/chatFileSave'
+import type { ChatFile, ChatMessage, ChatSession, MessageAttachment } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import VoiceBubble from '../components/VoiceBubble'
@@ -95,6 +97,50 @@ const buzz = (style: ImpactStyle = ImpactStyle.Light) => {
 
 // 长按 AI 消息时的快捷表情回应（Telegram 风格一排）。再点同一个 = 撤销。
 const QUICK_REACTIONS = ['❤️', '🥺', '😂', '😮', '😢', '👍']
+
+function FileGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+    </svg>
+  )
+}
+
+function ChatFileCard({ file }: { file: ChatFile }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const save = async () => {
+    setError('')
+    setSaving(true)
+    try {
+      await saveChatFile(file)
+    } catch {
+      setError('文件保存失败，请重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="chat-file-card">
+      <button
+        type="button"
+        className="chat-file-card__download"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => void save()}
+        disabled={saving}
+        aria-label={`保存 ${file.name}`}
+      >
+        <FileGlyph />
+        <span className="chat-file-card__copy">
+          <strong>{file.name}</strong>
+          <small>{fileByteLength(file.content).toLocaleString()} B</small>
+        </span>
+        <span>{saving ? '保存中…' : '保存'}</span>
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  )
+}
 
 export type ChatPageProps = {
   session: ChatSession
@@ -319,11 +365,14 @@ const MessageRow = memo(function MessageRow({
   const attachments = message.meta?.attachments ?? []
   const images = attachments.filter((attachment) => attachment.type === 'image')
   const recordings = attachments.filter((attachment) => attachment.type === 'voice')
+  const files = attachments.filter((attachment) => attachment.type === 'file')
+  const isFileOnly = files.length > 0 && (!message.content.trim() || message.content === fileOnlyMessage)
   const isImageOnly = images.length > 0 && recordings.length === 0 &&
     (!message.content.trim() || (message.role === 'user' && message.content.trim() === '（已附图）'))
   const displaySegments = [
     ...(images.length ? [{ type: 'images' as const, text: '' }] : []),
-    ...(isImageOnly ? [] : segments),
+    ...(files.length ? [{ type: 'files' as const, text: '' }] : []),
+    ...(isImageOnly || isFileOnly ? [] : segments),
   ]
   const isOut = message.role === 'user'
   // 只贴表情的 AI 回复（剥掉令牌后没正文、但确实带了 [react:…]）：整条彻底
@@ -332,6 +381,7 @@ const MessageRow = memo(function MessageRow({
   if (
     message.role === 'assistant' &&
     !assistantText.trim() &&
+    files.length === 0 &&
     !!extractReaction(message.content)
   ) {
     return null
@@ -373,7 +423,9 @@ const MessageRow = memo(function MessageRow({
       {displaySegments.map((seg, chunkIdx) => {
         const isFirst = chunkIdx === 0
         const isImageRow = seg.type === 'images'
-        const hasRecordings = !isImageRow && chunkIdx === (images.length ? 1 : 0) && recordings.length > 0
+        const isFileRow = seg.type === 'files'
+        const attachmentRows = Number(images.length > 0) + Number(files.length > 0)
+        const hasRecordings = chunkIdx === attachmentRows && recordings.length > 0
         const chunk = seg.text
         return (
           <div
@@ -404,13 +456,14 @@ const MessageRow = memo(function MessageRow({
                 </a>
               ))}
             </div>}
+            {isFileRow && files.map((file, index) => <ChatFileCard key={index} file={file} />)}
             {hasRecordings && <div className="message-attachments">
               {recordings.map((recording, index) => (
                 <VoiceRecordBubble key={index} url={recording.url} duration={recording.duration}
                   transcription={recording.transcription} emotion={recording.emotion} waveform={recording.waveform} />
               ))}
             </div>}
-            {isImageRow ? null : seg.type === 'sticker' ? (
+            {isImageRow || isFileRow ? null : seg.type === 'sticker' ? (
               (() => {
                 const st = findSticker(chunk)
                 return st ? (
@@ -498,7 +551,7 @@ const formatSeparatorTime = (iso: string) => {
 export function getChatListPreview(message: ChatMessage): string | undefined {
   if (message.pending || message.meta?.streaming || isUserReactionMessage(message.content)) return
   const attachment = message.meta?.attachments?.[0]
-  if (attachment) return attachment.type === 'image' ? '［图片］' : '［语音］'
+  if (attachment) return attachment.type === 'file' ? attachment.name : attachment.type === 'image' ? '［图片］' : '［语音］'
   if (isCallEventMessage(message.content)) return '［通话］'
   const content = stripCallMarkers(stripReactionTokens(message.content))
     .replace(/<(?:think|thinking|reasoning)>[\s\S]*?(?:<\/(?:think|thinking|reasoning)>|$)/gi, '')
@@ -642,9 +695,10 @@ const ChatPage = ({
   const [backfillDesc, setBackfillDesc] = useState<{ done: number; total: number } | null>(null)
   const [quoted, setQuoted] = useState<{ role: ChatMessage['role']; content: string } | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<
-    Array<{ type: 'image'; url: string; width?: number; height?: number; path?: string }>
+    Array<ChatFile | Extract<MessageAttachment, { type: 'image' }>>
   >([])
   const [uploading, setUploading] = useState(false)
+  const [fileError, setFileError] = useState('')
   const [compressing, setCompressing] = useState(false)
   // 微信式：左键切换语音/文字模式；按住说话条录音后直发，不预填输入框
   const [voiceMode, setVoiceMode] = useState(false)
@@ -848,6 +902,7 @@ const ChatPage = ({
   }, [compressing, onClearCompression])
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const documentInputRef = useRef<HTMLInputElement | null>(null)
   // Separate input with capture="environment" so tapping the 拍照 button
   // jumps straight into the camera on Android instead of routing through
   // the system chooser (which would let the user pick "Files" / "Photos"
@@ -1380,7 +1435,7 @@ const ChatPage = ({
 
   const submitDraft = async () => {
     const trimmed = draft.trim()
-    if (!trimmed && pendingAttachments.length === 0) {
+    if (uploading || (!trimmed && pendingAttachments.length === 0)) {
       return
     }
     buzz()
@@ -1396,12 +1451,6 @@ const ChatPage = ({
         .join('\n')
       payload = payload ? `${quoteBlock}\n\n${payload}` : quoteBlock
     }
-    const imageAttachments: MessageAttachment[] = pendingAttachments.map(({ type, url, width, height }) => ({
-      type,
-      url,
-      width,
-      height,
-    }))
     if (editingMessageId) {
       if (editingSubmitRef.current || !payload.trim()) return
       editingSubmitRef.current = true
@@ -1420,11 +1469,12 @@ const ChatPage = ({
     setQuoted(null)
     setPendingAttachments([])
     setDraft('')
-    const hasContent = payload || imageAttachments.length > 0
-    if (!hasContent) return
+    setOpenAttachMenu(false)
+    setFileError('')
+    const fallback = pendingAttachments.some((attachment) => attachment.type === 'file') ? fileOnlyMessage : '（已附图）'
     await onSendMessage(
-      payload || '（已附图）',
-      imageAttachments.length > 0 ? { attachments: imageAttachments } : undefined,
+      payload || fallback,
+      pendingAttachments.length > 0 ? { attachments: pendingAttachments } : undefined,
     )
   }
 
@@ -1462,7 +1512,6 @@ const ChatPage = ({
           url: u.url,
           width: u.width,
           height: u.height,
-          path: u.path,
         })),
       ])
     } catch (uploadError) {
@@ -1472,6 +1521,26 @@ const ChatPage = ({
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
       if (cameraInputRef.current) cameraInputRef.current.value = ''
+    }
+  }
+
+  const handleDocumentPick = async (files: File[]) => {
+    if (!files.length) return
+    const queued = pendingAttachments.filter((attachment) => attachment.type === 'file').length
+    setFileError('')
+    if (queued + files.length > maxChatFiles) {
+      setFileError(`每条消息最多附 ${maxChatFiles} 个文件。`)
+      return
+    }
+
+    setUploading(true)
+    try {
+      const documents = await Promise.all(files.map(readChatFile))
+      setPendingAttachments((prev) => [...prev, ...documents])
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : '文件读取失败，请重试。')
+    } finally {
+      setUploading(false)
     }
   }
 
@@ -1995,6 +2064,7 @@ const ChatPage = ({
                   ref={headerMenuPortalRef}
                   style={{ top: `${headerMenuPosition.top}px`, right: `${headerMenuPosition.right}px` }}
                 >
+                  <DirectoryRow label="备忘录" to="/checklist" onClick={() => setOpenHeaderMenu(false)} />
                   <DirectoryRow label="模型与 API 连接" to="/settings/preferences?section=models"
                     onClick={() => setOpenHeaderMenu(false)} />
                   <label className="header-menu-toggle">
@@ -2252,12 +2322,17 @@ const ChatPage = ({
         {pendingAttachments.length > 0 ? (
           <div className="attachment-preview-row">
             {pendingAttachments.map((att, index) => (
-              <div key={`${att.url}-${index}`} className="attachment-preview-item">
-                <img src={att.url} alt="待发送图片" />
+              <div
+                key={index}
+                className={`attachment-preview-item${att.type === 'file' ? ' attachment-preview-item--file' : ''}`}
+              >
+                {att.type === 'file'
+                  ? <><FileGlyph /><span title={att.name}>{att.name}</span></>
+                  : <img src={att.url} alt="待发送图片" />}
                 <button
                   type="button"
                   className="attachment-preview-remove"
-                  aria-label="移除图片"
+                  aria-label={att.type === 'file' ? `移除 ${att.name}` : '移除图片'}
                   onClick={() => removePendingAttachment(index)}
                 >
                   ✕
@@ -2271,6 +2346,19 @@ const ChatPage = ({
             <div className="attachment-preview-uploading">上传中…</div>
           </div>
         ) : null}
+        {fileError && <p className="chat-file-error" role="alert">{fileError}</p>}
+        <input
+          ref={documentInputRef}
+          type="file"
+          accept={chatFileAccept}
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? [])
+            event.currentTarget.value = ''
+            void handleDocumentPick(files)
+          }}
+        />
         <input
           ref={fileInputRef}
           type="file"
@@ -2407,7 +2495,20 @@ const ChatPage = ({
               <svg className="ci-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4 4 0 0 0 7 0" /><circle cx="9" cy="10" r="1.05" fill="currentColor" stroke="none" /><circle cx="15" cy="10" r="1.05" fill="currentColor" stroke="none" /></svg>
             </button>
           )}
-          {/* 右侧：AI停止 > 取消录音 > 发送中 > 发送 > 附件 */}
+          {!voiceMode && !editingMessageId && !isStreaming && (
+            <button
+              type="button"
+              className={`composer-icon-btn${openAttachMenu ? ' composer-icon-btn--active' : ''}`}
+              aria-label="添加附件"
+              aria-expanded={openAttachMenu}
+              title="添加附件"
+              onClick={() => { setOpenAttachMenu((v) => !v); setShowStickerTray(false) }}
+              disabled={uploading}
+            >
+              <svg className="ci-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          )}
+          {/* 右侧：AI停止 > 取消录音 > 发送中 > 发送 */}
           {isStreaming ? (
             <button
               type="button"
@@ -2438,17 +2539,6 @@ const ChatPage = ({
               disabled={uploading}
             >
               <svg className="ci-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 12l15-7-6.2 15.3-2.6-6.2-6.2-2.1z" /></svg>
-            </button>
-          ) : !voiceMode ? (
-            <button
-              type="button"
-              className={`composer-icon-btn${openAttachMenu ? ' composer-icon-btn--active' : ''}`}
-              aria-label="附加图片"
-              title="附加图片"
-              onClick={() => { setOpenAttachMenu((v) => !v); setShowStickerTray(false) }}
-              disabled={uploading}
-            >
-              <svg className="ci-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           ) : null}
         </div>
@@ -2549,6 +2639,15 @@ const ChatPage = ({
               >
                 <span className="attach-panel__tile-icon">🖼</span>
                 <span className="attach-panel__tile-label">从相册</span>
+              </button>
+              <button
+                type="button"
+                className="attach-panel__tile"
+                title={`文本文件，每个最多 ${chatFileMaxKb} KB`}
+                onClick={() => { setOpenAttachMenu(false); documentInputRef.current?.click() }}
+              >
+                <span className="attach-panel__tile-icon"><FileGlyph /></span>
+                <span className="attach-panel__tile-label">文件</span>
               </button>
             </div>
           </div>

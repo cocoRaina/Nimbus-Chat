@@ -85,6 +85,7 @@ export function ChatLanding({ sessions, messages, ready, onCreate }: {
 
 const lifeGroups = [
   { title: '日常', links: [
+    ['Memo', '/checklist', 'M9 5h10M9 12h10M9 19h10M3 5l1 1 2-2M3 12l1 1 2-2M3 19l1 1 2-2'],
     ['朋友圈', '/snacks', 'M3 5h18v12H8l-5 4z M7 10h10M7 13h7'],
     ['每日打卡', '/checkin', 'M4 5h16v16H4z M8 3v4m8-4v4m-9 7 3 3 6-6'],
     ['健康', '/health-sync', 'M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z'],

@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MediaControlPlugin.class);
         registerPlugin(EnvStatePlugin.class);
         registerPlugin(StreamHttpPlugin.class);
+        registerPlugin(ChatFileSavePlugin.class);
         super.onCreate(savedInstanceState);
         handleShareIntent(getIntent());
     }

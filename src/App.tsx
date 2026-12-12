@@ -78,6 +78,7 @@ import { ChatLanding, LifePage, ProfilePage } from './pages/BlueHourPages'
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const MomentsPage = lazy(() => import('./pages/MomentsPage'))
 const MemoryVaultPage = lazy(() => import('./pages/MemoryVaultPage'))
+const ChecklistPage = lazy(() => import('./pages/ChecklistPage'))
 const CheckinPage = lazy(() => import('./pages/CheckinPage'))
 const HealthSyncPage = lazy(() => import('./pages/HealthSyncPage'))
 const ExportPage = lazy(() => import('./pages/ExportPage'))
@@ -1816,6 +1817,14 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
               <ConsolePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/checklist"
+          element={
+            <RequireAuth ready={authReady} user={user} configured={supabaseConfigured}>
+              <ChecklistPage key={user?.id ?? 'local'} userId={user?.id} />
             </RequireAuth>
           }
         />

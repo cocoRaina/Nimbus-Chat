@@ -68,6 +68,8 @@ const TOOL_LABELS: Record<string, string> = {
   search_4o_archive: '翻和4o的旧对话',
   add_timeline_event: '加时间轴',
   run_code: '运行代码',
+  write_chat_file: '生成文件',
+  manage_checklist: '备忘录',
   post_moment: '发 Moment',
   browse_moments: '翻 Moments',
   reply_moment: '回 Moment',

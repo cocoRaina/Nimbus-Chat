@@ -2248,3 +2248,56 @@
   font-size: 13px;
 }
 .chat-recall-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.attachment-preview-item--file {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 4px;
+  width: 132px;
+  padding: 8px 24px 8px 8px;
+  background: var(--ab-surface);
+}
+
+.attachment-preview-item--file > span,
+.chat-file-card__copy > strong {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-file-card__download {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(240px, 58vw);
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-file-card__download > svg {
+  flex: none;
+}
+
+.chat-file-card__copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.chat-file-card__copy > small {
+  opacity: .7;
+}
+
+.chat-file-error {
+  margin: 4px 8px;
+  font-size: .85rem;
+  color: var(--text-main, var(--ab-deep));
+}

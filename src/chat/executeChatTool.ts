@@ -1,7 +1,9 @@
 import { listMemoryBookmarks, saveMemoryBookmark } from '../storage/memoryBookmarks'
 import type { User } from '@supabase/supabase-js'
 import { executeReadTool } from './executeReadTool'
-import type { ChatMessage } from '../types'
+import { createChatFile } from './chatFiles'
+import { addChecklistItem, readChecklist, setChecklistItemDone } from '../storage/checklist'
+import type { ChatFile, ChatMessage } from '../types'
 import { createScheduledCallInvite, getCallConfig } from '../storage/callConfig'
 import { writeEssay, searchEssays, setEssayLockCode } from '../storage/essays'
 import {
@@ -48,15 +50,42 @@ const shingleOverlap = (a: Set<string>, b: Set<string>): number => {
 
 export async function executeChatTool(
   tc: StreamingToolCall,
-  { messagesRef, sessionId, user, actualModel, assistantContent, setToolStatus }: {
+  { messagesRef, sessionId, user, actualModel, assistantContent, setToolStatus, addChatFile }: {
     messagesRef: { current: ChatMessage[] }
     sessionId: string
     user: User | null
     actualModel: string
     assistantContent: string
     setToolStatus: (value: string) => void
+    addChatFile: (file: ChatFile) => void
   },
 ): Promise<string> {
+  if (tc.function.name === 'manage_checklist') {
+    const { action, id, text, done, offset } = JSON.parse(tc.function.arguments || '{}') as {
+      action?: unknown; id?: unknown; text?: unknown; done?: unknown; offset?: unknown
+    }
+    if (action === 'list') {
+      const from = typeof offset === 'number' && Number.isSafeInteger(offset) ? Math.max(0, offset) : 0
+      const items = (await readChecklist(user?.id)).sort((a, b) => Number(a.done) - Number(b.done))
+      const end = from + 30
+      return JSON.stringify({ items: items.slice(from, end), next_offset: end < items.length ? end : null })
+    }
+    if (action === 'add' && typeof text === 'string') {
+      return JSON.stringify({ ok: true, item: await addChecklistItem(user?.id, text) })
+    }
+    if (action === 'set_done' && typeof id === 'string' && typeof done === 'boolean') {
+      return JSON.stringify({ ok: true, item: await setChecklistItemDone(user?.id, id, done) })
+    }
+    throw new Error('请提供有效的备忘录操作。')
+  }
+
+  if (tc.function.name === 'write_chat_file') {
+    const { name, content } = JSON.parse(tc.function.arguments || '{}') as { name?: unknown; content?: unknown }
+    const file = createChatFile(name, content)
+    addChatFile(file)
+    return JSON.stringify({ ok: true, name: file.name })
+  }
+
   const readResult = await executeReadTool(supabase, tc.function, setToolStatus)
   if (readResult !== undefined) {
     return readResult

@@ -4,7 +4,8 @@ import { ChatStream } from './ChatStream'
 import { readChatEvents } from './readChatEvents'
 import { runChatRounds, runToolCalls } from './runChatRounds'
 import { saveAssistantReply } from './saveAssistantReply'
-import type { ChatMessage, ChatSession, UserSettings } from '../types'
+import { fileOnlyMessage, formatChatFiles, maxChatFiles } from './chatFiles'
+import type { ChatFile, ChatMessage, ChatSession, MessageAttachment, UserSettings } from '../types'
 import { buildVoiceSystemSection } from '../storage/ttsConfig'
 import { buildArtifactSystemSection } from '../constants/artifactSection'
 import { buildCallSystemSection } from '../storage/callConfig'
@@ -343,7 +344,7 @@ export function useChatSend({
       options?: {
         skipUser?: boolean
         waitForReply?: boolean
-        attachments?: Array<{ type: 'image'; url: string; width?: number; height?: number }>
+        attachments?: MessageAttachment[]
       },
     ) => {
       const skipUser = options?.skipUser === true
@@ -371,8 +372,9 @@ export function useChatSend({
       } catch (memErr) {
         console.warn('注入核心记忆失败', memErr)
       }
-      const willHaveTools = (sendConfig.format === 'gemini' || isToolCapableModel(effectiveModel)) && Boolean(supabase)
-      const toolActionReminder = willHaveTools
+      const willHaveTools = sendConfig.format === 'gemini' || isToolCapableModel(effectiveModel)
+      const cloudToolsEnabled = willHaveTools && Boolean(supabase)
+      const toolActionReminder = cloudToolsEnabled
         ? '\n\n【工具 = 真实动作，必须真调用】当你打算"待会提醒她 / 晚点联系她 / 叫她起床 / 到点喊她"时，必须真的调用 schedule_proactive_message 工具，拿到 ok 才算数。只在回复里说"我设置好了 / 待会提醒你"却没调用工具，是无效的——不会真的发出任何提醒，她也收不到。放歌、记录健康/经期等同理：先真的调用对应工具，再用你的语气说话。' +
           // 写入类工具的失忆去重约定集中在这里讲一次（2026-07-22 工具瘦身）：
           // 各工具描述里只留一句指回，省掉每个 schema 里重复的同款段落。
@@ -668,6 +670,7 @@ export function useChatSend({
         }
 
         let assistantContent = ''
+        const generatedFiles: ChatFile[] = []
         const toolCallRecords: Array<{
           name: string; args: unknown; result: unknown; duration_ms: number; timestamp: string
         }> = []
@@ -977,6 +980,7 @@ export function useChatSend({
             provider: getActiveProvider(),
             streaming,
             params: paramsSnapshot,
+            ...(generatedFiles.length ? { attachments: [...generatedFiles] } : {}),
           }
           if (reasoningContent) {
             meta.reasoning = reasoningContent
@@ -1058,7 +1062,7 @@ export function useChatSend({
 
         const persistAssistant = (partial: boolean) => saveAssistantReply({
           sessionId,
-          content: assistantContent,
+          content: assistantContent.trim() ? assistantContent : fileOnlyMessage,
           meta: buildAssistantMeta(false),
           clientId: assistantClientId,
           clientCreatedAt: assistantClientCreatedAt,
@@ -1240,9 +1244,10 @@ export function useChatSend({
             const prefix = stamp
               ? `[当前时间] ${stamp}${weatherStr}${gpsStr}${envStr}${statusStr}${briefStr}${awayStr}${recallStr}\n\n${moodStr}`
               : moodStr
+            const fileContext = formatChatFiles(messageAttachments)
             if (message.role === 'user' && imageAttachments.length > 0) {
               const blocks: RequestContentBlock[] = []
-              const textContent = `${prefix}${describeStickerMarkers(message.content)}${thinkingOutputReminder}${moodOutputReminder}`
+              const textContent = `${prefix}${describeStickerMarkers(message.content)}${fileContext}${thinkingOutputReminder}${moodOutputReminder}`
               if (textContent.trim().length > 0) {
                 blocks.push({ type: 'text', text: textContent })
               }
@@ -1275,7 +1280,7 @@ export function useChatSend({
               }
               baseMessages.push({ role: 'user', content: blocks })
             } else {
-              let content = message.role === 'user' ? `${prefix}${describeStickerMarkers(message.content)}${thinkingOutputReminder}${moodOutputReminder}` : describeStickerMarkers(message.content)
+              let content = message.role === 'user' ? `${prefix}${describeStickerMarkers(message.content)}${fileContext}${thinkingOutputReminder}${moodOutputReminder}` : `${describeStickerMarkers(message.content)}${fileContext}`
               // Assistant turns that ran tools replay with the frozen digest of
               // those calls — real tool blocks never enter persistent history,
               // and without this the model forgets it already searched/saved/
@@ -1383,6 +1388,7 @@ export function useChatSend({
               isFirstMessageInSession,
               userId: user?.id,
               toolsEnabled,
+              cloudToolsEnabled,
               reasoningEnabled,
               geminiNative: sendConfig.format === 'gemini',
               activeSettings,
@@ -1681,6 +1687,11 @@ export function useChatSend({
                 setToolStatus,
                 execute: (call) => executeChatTool(call, {
                   messagesRef, sessionId, user, actualModel, assistantContent, setToolStatus,
+                  addChatFile: (file) => {
+                    if (generatedFiles.some((saved) => saved.name === file.name && saved.content === file.content)) return
+                    if (generatedFiles.length >= maxChatFiles) throw new Error(`每条回复最多生成 ${maxChatFiles} 个文件。`)
+                    generatedFiles.push(file)
+                  },
                 }),
                 onResult: ({ record, message }) => {
                   const index = toolCallRecords.length
@@ -1867,7 +1878,7 @@ export function useChatSend({
           // Last-resort fallback: if streaming + tool loop + force-final all
           // produced nothing, don't save a ghost empty bubble — surface the
           // failure so the user knows to retry.
-          if (assistantContent.trim().length === 0) {
+          if (assistantContent.trim().length === 0 && generatedFiles.length === 0) {
             // 空回检测（2026-08-10）：区分「普通空回」和「中转挂死+虚报计费」。
             // 正常 prompt ~30k；若中转报的输入 token 远超（>150k）而输出为空，几乎
             // 一定是这次请求挂死后被中转按天文数字乱计费（实测一次 96 万 token /
@@ -2042,8 +2053,8 @@ export function useChatSend({
           // Strip any (possibly partial) mood marker from the partial reply so
           // it's never persisted raw. Don't apply the mood — the turn is incomplete.
           if (getMoodEnabled()) assistantContent = stripMoodMarker(assistantContent)
-          if (isAbort) {
-            if (assistantContent.trim().length > 0) {
+          if (isAbort || generatedFiles.length > 0) {
+            if (assistantContent.trim().length > 0 || generatedFiles.length > 0) {
               persistAssistant(true)
             } else {
               const abortedMessages = updateMessage(messagesRef.current, {
@@ -2059,6 +2070,7 @@ export function useChatSend({
               })
               applySnapshot(sessionsRef.current, abortedMessages)
             }
+            if (!isAbort) setChatError(parseApiError(error instanceof Error ? error.message : ''))
             return
           }
           console.warn('流式回复失败', error)

@@ -26,6 +26,8 @@ import {
   TOOL_POST_MOMENT,
   TOOL_REPLY_MOMENT,
   TOOL_RUN_CODE,
+  TOOL_WRITE_CHAT_FILE,
+  TOOL_MANAGE_CHECKLIST,
   TOOL_SCHEDULE_PROACTIVE,
   TOOL_GET_DEVICE_STATE,
   TOOL_MANAGE_MEMORY,
@@ -354,6 +356,7 @@ type ChatRequestOptions = {
   isFirstMessageInSession: boolean
   userId?: string
   toolsEnabled: boolean
+  cloudToolsEnabled: boolean
   reasoningEnabled: boolean
   geminiNative: boolean
   activeSettings: UserSettings
@@ -363,7 +366,7 @@ type ChatRequestOptions = {
 
 export async function buildChatRequest({
   effectiveModel, sessionId, cachedMessages, paramsSnapshot, isFirstMessageInSession,
-  userId, toolsEnabled, reasoningEnabled, geminiNative, activeSettings, iteration, maxToolIterations,
+  userId, toolsEnabled, cloudToolsEnabled, reasoningEnabled, geminiNative, activeSettings, iteration, maxToolIterations,
 }: ChatRequestOptions) {
   const requestBody: Record<string, unknown> = {
     model: effectiveModel,
@@ -404,8 +407,10 @@ export async function buildChatRequest({
       }
     }
   }
-  if (toolsEnabled) {
+  if (cloudToolsEnabled) {
     requestBody.tools = [
+      TOOL_WRITE_CHAT_FILE,
+      TOOL_MANAGE_CHECKLIST,
       TOOL_SEARCH_MEMORY,
       TOOL_MEMORY_BOOKMARK,
       TOOL_SEARCH_CHAT_HISTORY,
@@ -437,8 +442,10 @@ export async function buildChatRequest({
       const mcpTools = await getMcpToolsCached()
       if (mcpTools.length) (requestBody.tools as unknown[]).push(...mcpTools)
     }
-    requestBody.tool_choice = 'auto'
+  } else if (toolsEnabled) {
+    requestBody.tools = [TOOL_WRITE_CHAT_FILE, TOOL_MANAGE_CHECKLIST]
   }
+  if (toolsEnabled) requestBody.tool_choice = 'auto'
   // Keep thinking ON for ALL iterations (not just iteration 1).
   //
   // Why: thinking ON vs OFF shifts the Anthropic cache key by exactly

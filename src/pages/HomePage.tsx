@@ -31,6 +31,7 @@ import "./HomePage.css";
 const iconPaths = {
   edit: "M12 5v14M5 12h14",
   done: "m5 12 4 4L19 6",
+  checklist: "M9 5h10M9 12h10M9 19h10M3 5l1 1 2-2M3 12l1 1 2-2M3 19l1 1 2-2",
   settings: "M9 3h6l1 3 3 1 2 4-2 2v4l-4 3-3-1-3 1-4-3v-4l-2-2 2-4 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   person: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2",
   heart: "M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z",
@@ -696,6 +697,10 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
                   <p className="home-date-label">{togetherElapsed ? `在一起的第 ${togetherElapsed.days} 天` : "Nimbus"}</p>
                 </div>
                 <div className="home-topbar-actions">
+                  {!isSettingsPage && !editMode && <button type="button" className="home-topbar-menu"
+                    onClick={() => navigate("/checklist")} aria-label="备忘录" title="备忘录">
+                    <HomeIcon name="checklist" />
+                  </button>}
                   {!isSettingsPage && <button type="button" className="home-topbar-menu"
                     onClick={() => editMode ? closeEditor() : setEditMode(true)} aria-label={editMode ? "完成编辑" : "编辑首页"}
                     aria-pressed={editMode}><HomeIcon name={editMode ? "done" : "edit"} /></button>}
