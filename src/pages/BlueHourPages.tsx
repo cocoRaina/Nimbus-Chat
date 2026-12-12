@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import type { ChatMessage, ChatSession } from '../types'
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { getChatListPreview } from './ChatPage'
 import LocalAvatar from '../components/LocalAvatar'
 

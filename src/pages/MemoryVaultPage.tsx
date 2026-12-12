@@ -6,7 +6,7 @@ import { RefreshButton } from './memory/RefreshButton'
 import { fetchOpenRouter } from '../api/openrouter'
 import { MemoryReadingViews, type ReadingView } from './MemoryReadingViews'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Memory } from '../types'
 import {

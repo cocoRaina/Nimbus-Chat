@@ -1,4 +1,5 @@
-import { useEffect, useId, type ReactNode } from 'react'
+import { useModalBack } from '../navigation/useModalBack'
+import { useId, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import './ConfirmDialog.css'
 
@@ -37,16 +38,9 @@ const ConfirmDialog = ({
 }: ConfirmDialogProps) => {
   const titleId = useId()
   const descriptionId = useId()
-  useEffect(() => {
-    if (!open) return
-    const close = (event: Event) => {
-      if (event.defaultPrevented) return
-      event.preventDefault()
-      if (!cancelDisabled) onCancel()
-    }
-    window.addEventListener('nimbus:modalback', close)
-    return () => window.removeEventListener('nimbus:modalback', close)
-  }, [open, cancelDisabled, onCancel])
+  useModalBack(open, () => {
+    if (!cancelDisabled) onCancel()
+  }, 10)
 
   if (!open) {
     return null

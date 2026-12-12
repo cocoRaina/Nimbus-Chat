@@ -1,4 +1,4 @@
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { supabase } from '../supabase/client'
 import { getVpsUrl } from '../storage/vpsConfig'
 import { isNativeStreamAvailable, nativeStreamFetchOrThrow } from '../native/streamHttp'

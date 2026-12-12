@@ -1,3 +1,5 @@
+import { useModalBack } from '../navigation/useModalBack'
+import { getSavedChatDisplayLimit, useChatScroll } from '../chat/useChatScroll'
 import { DirectoryRow } from '../components/DirectoryRow'
 import { useSearchParams } from 'react-router-dom'
 import { saveMemoryBookmark } from '../storage/memoryBookmarks'
@@ -5,7 +7,8 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom'
 import type { CSSProperties, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { useAppBack, usePageDraft } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
+import { usePageDraft } from '../navigation/usePageDraft'
 import { Capacitor } from '@capacitor/core'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { Share } from '@capacitor/share'
@@ -111,7 +114,7 @@ export type ChatPageProps = {
   ) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
   onRegenerate: (assistantMessageId: string) => void | Promise<void>
-  onEditUserMessage: (userMessageId: string, newContent: string) => void | Promise<void>
+  onEditUserMessage: (userMessageId: string, newContent: string) => Promise<boolean>
   // Telegram 式双向表情回应：用户长按 AI 消息 → 快捷 emoji 行 → 贴/换/撤回应。
   onReactToMessage: (messageId: string, emoji: string) => void | Promise<void>
   isStreaming: boolean
@@ -509,8 +512,6 @@ const TimeSeparator = memo(function TimeSeparator({ timestamp }: { timestamp: st
   return <div className="time-separator">{formatSeparatorTime(timestamp)}</div>
 })
 
-const chatScrollPositions = new Map<string, { top: number; limit: number }>()
-
 const ChatPage = ({
   session,
   messages,
@@ -663,7 +664,7 @@ const ChatPage = ({
   // history is in the prop, but rendering 500+ bubbles + their
   // markdown was the source of the "进入会卡" the user reported.
   const PAGE_SIZE = 30
-  const [displayLimit, setDisplayLimit] = useState(() => chatScrollPositions.get(session.id)?.limit ?? PAGE_SIZE)
+  const [displayLimit, setDisplayLimit] = useState(() => getSavedChatDisplayLimit(session.id) ?? PAGE_SIZE)
   // When another app shares text to Nimbus, pre-fill the composer.
   useEffect(() => {
     if (shareDraft) {
@@ -677,9 +678,9 @@ const ChatPage = ({
   useEffect(() => {
     const handler = (e: Event) => {
       if (e.defaultPrevented) return
-      if (showStickerTray) { setShowStickerTray(false); e.preventDefault(); return }
-      if (openHeaderMenu) { setOpenHeaderMenu(false); e.preventDefault(); return }
       if (openActionsId) { setOpenActionsId(null); e.preventDefault(); return }
+      if (openHeaderMenu) { setOpenHeaderMenu(false); e.preventDefault(); return }
+      if (showStickerTray) { setShowStickerTray(false); e.preventDefault(); return }
       if (openAttachMenu) { setOpenAttachMenu(false); e.preventDefault(); return }
     }
     window.addEventListener('nimbus:backbutton', handler)
@@ -1345,9 +1346,6 @@ const ChatPage = ({
   // composer never overlaps messages, however tall it grows (multi-line, photo
   // tray, quote/edit). Measured by a ResizeObserver below.
   const composerFormRef = useRef<HTMLFormElement | null>(null)
-  const [composerHeight, setComposerHeight] = useState(88)
-  const lastSessionIdRef = useRef<string | null>(null)
-  const lastMessagesLengthRef = useRef(0)
   const headerMenuRef = useRef<HTMLDivElement | null>(null)
   // The header menu is rendered via createPortal into document.body, so
   // it's NOT a DOM descendant of headerMenuRef (the .header-actions
@@ -1378,6 +1376,8 @@ const ChatPage = ({
     el.style.height = `${el.scrollHeight}px`
   }, [draft])
 
+  const editingSubmitRef = useRef(false)
+
   const submitDraft = async () => {
     const trimmed = draft.trim()
     if (!trimmed && pendingAttachments.length === 0) {
@@ -1402,15 +1402,24 @@ const ChatPage = ({
       width,
       height,
     }))
+    if (editingMessageId) {
+      if (editingSubmitRef.current || !payload.trim()) return
+      editingSubmitRef.current = true
+      try {
+        if (await onEditUserMessage(editingMessageId, payload)) {
+          setEditingMessageId(null)
+          setEditDraft('')
+          setQuoted(null)
+          setPendingAttachments([])
+        }
+      } finally {
+        editingSubmitRef.current = false
+      }
+      return
+    }
     setQuoted(null)
     setPendingAttachments([])
     setDraft('')
-    if (editingMessageId) {
-      const idToEdit = editingMessageId
-      setEditingMessageId(null)
-      await onEditUserMessage(idToEdit, payload)
-      return
-    }
     const hasContent = payload || imageAttachments.length > 0
     if (!hasContent) return
     await onSendMessage(
@@ -1490,14 +1499,20 @@ const ChatPage = ({
       }
     }
     // Web fallback: in-app camera modal via getUserMedia
+    const request = ++cameraRequestRef.current
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       })
+      if (request !== cameraRequestRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      cameraStreamRef.current?.getTracks().forEach(track => track.stop())
       cameraStreamRef.current = stream
       setShowCameraModal(true)
     } catch {
-      cameraInputRef.current?.click()
+      if (request === cameraRequestRef.current) cameraInputRef.current?.click()
     }
   }
 
@@ -1539,6 +1554,13 @@ const ChatPage = ({
   const [showCameraModal, setShowCameraModal] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const cameraStreamRef = useRef<MediaStream | null>(null)
+  const cameraRequestRef = useRef(0)
+  const stopCamera = useCallback(() => {
+    cameraRequestRef.current++
+    cameraStreamRef.current?.getTracks().forEach(track => track.stop())
+    cameraStreamRef.current = null
+  }, [])
+  useEffect(() => stopCamera, [stopCamera])
 
   useEffect(() => {
     if (showCameraModal && videoRef.current && cameraStreamRef.current) {
@@ -1547,10 +1569,11 @@ const ChatPage = ({
   }, [showCameraModal])
 
   const closeCameraModal = () => {
-    cameraStreamRef.current?.getTracks().forEach((t) => t.stop())
-    cameraStreamRef.current = null
+    stopCamera()
     setShowCameraModal(false)
   }
+
+  useModalBack(showCameraModal, closeCameraModal)
 
   const capturePhoto = () => {
     const video = videoRef.current
@@ -1597,9 +1620,12 @@ const ChatPage = ({
     longPressTargetRef.current = null
   }, [])
 
+  useEffect(() => cancelLongPress, [cancelLongPress])
+
   const startLongPress = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, messageId: string) => {
       if (event.pointerType === 'mouse') return
+      cancelLongPress()
       const element = event.currentTarget
       longPressTargetRef.current = { id: messageId, element }
       longPressTimerRef.current = window.setTimeout(() => {
@@ -1619,7 +1645,7 @@ const ChatPage = ({
         setOpenActionsId(messageId)
       }, 500)
     },
-    [],
+    [cancelLongPress],
   )
 
   const handleContextMenuOpen = useCallback(
@@ -1715,87 +1741,13 @@ const ChatPage = ({
     return Array.from(unique)
   }, [defaultModel, enabledModels, sessionOverride])
 
-  // 「回到最新消息」胶囊：翻旧消息时来了新消息不再硬拽回底部，浮出胶囊让
-  // 用户自己点回去（借鉴 Tidal Echo newmsg-pill）。贴底状态用 ref 存，滚动
-  // 监听维护；贴底容差 140px。
-  const nearBottomRef = useRef(true)
-  const [showNewMsgPill, setShowNewMsgPill] = useState(false)
-  useEffect(() => {
-    const container = messagesRef.current
-    if (!container) return
-    const onScroll = () => {
-      const dist = container.scrollHeight - container.scrollTop - container.clientHeight
-      const near = dist < 140
-      nearBottomRef.current = near
-      if (near) chatScrollPositions.delete(session.id)
-      else chatScrollPositions.set(session.id, { top: container.scrollTop, limit: displayLimit })
-      if (near) setShowNewMsgPill(false)
-    }
-    container.addEventListener('scroll', onScroll, { passive: true })
-    return () => container.removeEventListener('scroll', onScroll)
-  }, [displayLimit, session.id])
-  // Track the composer's real height so the message list reserves exactly that
-  // much space at the bottom — no overlap when it grows, scroll-behind kept.
-  useEffect(() => {
-    const el = composerFormRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      setComposerHeight(el.offsetHeight)
+  const { composerHeight, nearBottomRef, showNewMsgPill, setShowNewMsgPill, scrollToLatest } =
+    useChatScroll({
+      messagesRef, composerFormRef, sessionId: session.id, displayLimit,
+      messageCount: messages.length,
+      streamingMessages: isStreaming ? messages : null,
+      hasSavedMessage: Boolean(savedMessageId && messages.some(message => message.id === savedMessageId)),
     })
-    ro.observe(el)
-    setComposerHeight(el.offsetHeight)
-    return () => ro.disconnect()
-  }, [])
-  // When the composer grows (multi-line, photo tray…) the list's bottom padding
-  // grows with it (--composer-h). If we're at the bottom, re-pin to the bottom
-  // so the newest message stays visible ABOVE the taller composer instead of
-  // sliding under it. Runs after the padding is applied (composerHeight dep).
-  useEffect(() => {
-    const c = messagesRef.current
-    if (c && nearBottomRef.current) {
-      c.scrollTop = c.scrollHeight
-    }
-  }, [composerHeight])
-  const scrollToLatest = useCallback((smooth: boolean) => {
-    const container = messagesRef.current
-    if (!container) return
-    nearBottomRef.current = true
-    setShowNewMsgPill(false)
-    if (smooth) container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
-    else container.scrollTop = container.scrollHeight
-  }, [])
-  useEffect(() => {
-    const container = messagesRef.current
-    if (!container) {
-      return
-    }
-    const isSessionSwitch = lastSessionIdRef.current !== session.id
-    const isInitialLoad = lastMessagesLengthRef.current === 0 && messages.length > 0
-    const grew = messages.length > lastMessagesLengthRef.current
-    const shouldJump = isSessionSwitch || isInitialLoad
-    lastSessionIdRef.current = session.id
-    lastMessagesLengthRef.current = messages.length
-    if (messages.length === 0) {
-      return
-    }
-    // Scroll only the messages container; never let scrollIntoView walk up to
-    // window/body and push the sticky header off-screen on mobile.
-    if (shouldJump) {
-      if (savedMessageId && messages.some((message) => message.id === savedMessageId)) return
-      const saved = chatScrollPositions.get(session.id)
-      if (saved) {
-        nearBottomRef.current = false
-        container.scrollTop = saved.top
-      } else {
-        scrollToLatest(false)
-      }
-    } else if (nearBottomRef.current) {
-      scrollToLatest(true)
-    } else if (grew) {
-      // 用户正在上面翻记录：不打断，浮出「回到最新」胶囊。
-      setShowNewMsgPill(true)
-    }
-  }, [messages.length, session.id, scrollToLatest, savedMessageId])
 
   useEffect(() => {
     document.body.classList.add('chat-page-active')
@@ -1804,15 +1756,16 @@ const ChatPage = ({
     }
   }, [])
 
-  // 贴纸/附件面板在输入行下方展开时,消息容器变矮、原 scrollTop 不变会把
-  // 最新几条顶出视野——跟键盘弹出的处理一样,把聊天滚回最新。展开动画
-  // (0.18s) 结束后容器高度才定型,所以立即滚一次、动画完再补一次。
+  // Keep the latest message visible when the composer expands, but preserve
+  // the position of anyone reading earlier messages.
   useEffect(() => {
-    if (!showStickerTray && !openAttachMenu) return
+    if ((!showStickerTray && !openAttachMenu) || !nearBottomRef.current) return
     scrollToLatest(false)
-    const timer = window.setTimeout(() => scrollToLatest(false), 220)
+    const timer = window.setTimeout(() => {
+      if (nearBottomRef.current) scrollToLatest(false)
+    }, 220)
     return () => window.clearTimeout(timer)
-  }, [showStickerTray, openAttachMenu, scrollToLatest])
+  }, [showStickerTray, openAttachMenu, nearBottomRef, scrollToLatest])
 
   // Network status banner. getStatus is one-shot (boot value); listener
   // covers transitions. We treat any connected:true as online, even
@@ -2213,11 +2166,11 @@ const ChatPage = ({
                 (isStreaming && index === displayedMessages.length - 1))
             ) {
               return showSeparator ? (
-                <TimeSeparator key={message.id} timestamp={message.createdAt} />
+                <TimeSeparator key={message.clientId || message.id} timestamp={message.createdAt} />
               ) : null
             }
             return (
-              <Fragment key={message.id}>
+              <Fragment key={message.clientId || message.id}>
                 {showSeparator ? <TimeSeparator timestamp={message.createdAt} /> : null}
                 {savedMessageId === message.id && <span id={'chat-message-' + message.id} className="chat-bookmark-anchor" aria-hidden="true" />}
                 <MessageRow
@@ -2227,13 +2180,11 @@ const ChatPage = ({
                   avatarLabel={message.role === 'user' ? '我的头像' : `${assistantName}的头像`}
                   reaction={reactionByMessageId.get(message.id)}
                   tick={
-                    user &&
-                    message.role === 'user' &&
-                    message.id === lastUserMessageId &&
-                    (message.pending || message.id === message.clientId)
-                      ? 'sending'
-                      : (message.role === 'user' && message.meta?.sendFailed)
-                        ? 'failed'
+                    message.role === 'user' && message.meta?.sendFailed
+                      ? 'failed'
+                      : user && message.role === 'user' && message.id === lastUserMessageId &&
+                          (message.pending || message.id === message.clientId)
+                        ? 'sending'
                         : undefined
                   }
                   onStartLongPress={startLongPress}

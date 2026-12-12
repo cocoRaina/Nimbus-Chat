@@ -9,7 +9,7 @@ import {
 import HomeWidgetGrid, { homeCardLabels } from "../components/HomeWidgetGrid";
 import { fetchAlbum, type AlbumEntry } from "../storage/album";
 import { useHomeWidgetData } from "../hooks/useHomeWidgetData";
-import { useAppBack } from "../navigation";
+import { useAppBack } from "../navigation/useAppBack";
 import type { User } from "@supabase/supabase-js";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {

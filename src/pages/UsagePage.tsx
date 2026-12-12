@@ -1,4 +1,4 @@
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { fetchUsageLogs, type UsageLogRow } from '../storage/usageStats'

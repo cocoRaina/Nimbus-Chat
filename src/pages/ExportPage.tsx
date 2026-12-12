@@ -1,4 +1,4 @@
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'

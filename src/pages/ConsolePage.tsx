@@ -1,4 +1,4 @@
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { vfetch, isVpsConfigured } from '../storage/vpsConfig'

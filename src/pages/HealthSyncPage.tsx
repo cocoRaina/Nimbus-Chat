@@ -1,4 +1,4 @@
-import { useAppBack } from '../navigation'
+import { useAppBack } from '../navigation/useAppBack'
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Capacitor } from '@capacitor/core'

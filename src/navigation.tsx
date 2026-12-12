@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { consumeBack, useRouteBack } from './navigation/useAppBack'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
 
@@ -11,29 +12,13 @@ const tabs = [
 
 const isTab = (path: string) => path === '/chats' || tabs.some((tab) => tab.path === path)
 
-function consumeBack() {
-  for (const type of ['nimbus:modalback', 'nimbus:drawerback', 'nimbus:backbutton']) {
-    if (!window.dispatchEvent(new Event(type, { cancelable: true }))) return true
-  }
-  return false
-}
-
-export function useAppBack(fallback = '/') {
-  const navigate = useNavigate()
-  return useCallback(() => {
-    if (consumeBack()) return
-    if (window.history.state?.idx > 0) navigate(-1)
-    else navigate(fallback, { replace: true })
-  }, [fallback, navigate])
-}
-
 const scrollPositions = new Map<string, number>()
 const scrollSelector = '[data-nimbus-scroll], .app-shell__content, .memory-vault-page, .moments-page, .usage-page, .console-page'
 
 export function AppNavigation({ enabled }: { enabled: boolean }) {
   const { pathname, search } = useLocation()
   const secondaryFallback = ['/checkin', '/health-sync', '/memory-vault', '/usage', '/export', '/console', '/snacks'].includes(pathname)
-  const goBack = useAppBack(pathname.startsWith('/chat/') ? '/chats' : secondaryFallback ? '/life' : '/')
+  const routeBack = useRouteBack(pathname.startsWith('/chat/') ? '/chats' : secondaryFallback ? '/life' : '/')
   const [keyboard, setKeyboard] = useState(false)
 
   useEffect(() => {
@@ -45,17 +30,18 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
       return () => window.removeEventListener('keydown', cancelOverlay)
     }
     const handle = CapacitorApp.addListener('backButton', () => {
-      if (isTab(pathname) && pathname === '/' && !window.history.state?.idx) {
-        if (!consumeBack()) void CapacitorApp.exitApp()
-      } else {
-        if (window.dispatchEvent(new Event('nimbus:nativeback', { cancelable: true }))) goBack()
+      if (consumeBack()) return
+      if (pathname === '/' && !window.history.state?.idx) {
+        void CapacitorApp.exitApp()
+      } else if (window.dispatchEvent(new Event('nimbus:nativeback', { cancelable: true }))) {
+        routeBack()
       }
     })
     return () => {
       window.removeEventListener('keydown', cancelOverlay)
       void handle.then((listener) => listener.remove())
     }
-  }, [goBack, pathname])
+  }, [routeBack, pathname])
 
   useEffect(() => {
     const viewport = window.visualViewport
@@ -127,31 +113,4 @@ export function AppNavigation({ enabled }: { enabled: boolean }) {
       ))}
     </nav>
   )
-}
-
-export function usePageDraft(key: string): [string, Dispatch<SetStateAction<string>>] {
-  const storageKey = 'nimbus.draft.' + key
-  const [draft, setDraft] = useState(() => readDraft(storageKey))
-  const [activeKey, setActiveKey] = useState(storageKey)
-  if (activeKey !== storageKey) {
-    setActiveKey(storageKey)
-    setDraft(readDraft(storageKey))
-  }
-  useEffect(() => {
-    try {
-      if (draft) sessionStorage.setItem(storageKey, draft)
-      else sessionStorage.removeItem(storageKey)
-    } catch {
-      // Keep the current draft in React when storage is unavailable.
-    }
-  }, [draft, storageKey])
-  return [draft, setDraft]
-}
-
-function readDraft(key: string) {
-  try {
-    return sessionStorage.getItem(key) ?? ''
-  } catch {
-    return ''
-  }
 }
