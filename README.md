@@ -60,7 +60,7 @@ Fork 后，在 GitHub 的 **Settings → Pages** 选择 **GitHub Actions**，然
 
 ### 3. 构建 APK（可选）
 
-配置签名 secrets 后，推送 `main` 更新滚动预发行版，推送 `v*` 标签生成版本发行版。也可以从 Actions 下载本次构建的 APK。
+配置签名 secrets 后，推送 `main` 更新滚动预发行版，推送 `v*` 标签生成版本发行版。使用 Android 客户端可从 [滚动发行页](https://github.com/cocoRaina/Nimbus-Chat/releases/tag/latest) 下载 `nimbus-chat-latest.apk`。使用相同应用 ID 和签名的正式包可直接覆盖安装。
 
 ## 💻 本地开发
 
@@ -255,6 +255,8 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 
 ## 开发与维护交接
 
+聊天请求、流式回复、工具调用和消息保存集中在 [`src/chat/`](src/chat/)。Chat 标签直接打开最近会话。回到前台时合并页面与原生生命周期的刷新事件，并保留 8 秒流式防空转检查。
+
 这节记录各功能从哪里进入、依赖哪个运行环境，以及提交前怎样复核。当前发布版本以 Git 提交和对应工作流为准。历史决策和问题修复见 [改动记录](docs/changelog.md)。
 
 ### 按问题找代码
@@ -395,6 +397,12 @@ DB 函数:
 - 推送 `main`，且函数代码、配置或相关工作流有改动时触发。共享代码及 Supabase 配置变化会扩大部署范围。
 - SQL 迁移单独执行。
 - Secrets：`SUPABASE_ACCESS_TOKEN`、`SUPABASE_PROJECT_REF`
+
+### VPS 与独立维护服务
+
+Codex Studio 已从 VPS 网关移除。已部署的 VPS 要拉取新版并重启 `nimbus-api`，线上旧接口才会下线。这个变更只涉及 VPS，Android 客户端和 Web 版可以分别更新。
+
+「服务与诊断」继续使用 `/api/maintenance/`。如果此前安装了独立维护服务，更新 VPS 代码时同步更新已安装的 [`nimbus-studio-maintenance.service`](scripts/nimbus-studio-maintenance.service)，执行 `systemctl daemon-reload` 后重启该服务。新版启动入口是 `vps/serviceMaintenance.js`。维护账号可以配置 `NIMBUS_MAINTENANCE_USER_ID`，旧的账号配置仍可识别。如果安装过 Codex Studio 的源码同步定时器，可以停用 `nimbus-studio-source.timer`。
 
 ### Android APK (Capacitor)
 - push 到 main 或打 `v*` tag 触发 build
