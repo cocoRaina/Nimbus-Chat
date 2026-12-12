@@ -7,7 +7,7 @@ import {
 import './ChecklistPage.css'
 
 export default function ChecklistPage({ userId }: { userId?: string }) {
-  const goBack = useAppBack('/')
+  const goBack = useAppBack('/life')
   const [items, setItems] = useState<ChecklistItem[]>([])
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')

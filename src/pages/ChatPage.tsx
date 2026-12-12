@@ -2064,7 +2064,6 @@ const ChatPage = ({
                   ref={headerMenuPortalRef}
                   style={{ top: `${headerMenuPosition.top}px`, right: `${headerMenuPosition.right}px` }}
                 >
-                  <DirectoryRow label="备忘录" to="/checklist" onClick={() => setOpenHeaderMenu(false)} />
                   <DirectoryRow label="模型与 API 连接" to="/settings/preferences?section=models"
                     onClick={() => setOpenHeaderMenu(false)} />
                   <label className="header-menu-toggle">
