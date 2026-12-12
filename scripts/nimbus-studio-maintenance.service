@@ -1,5 +1,5 @@
 [Unit]
-Description=Nimbus Studio independent maintenance interface
+Description=Nimbus independent maintenance interface
 After=network-online.target
 Wants=network-online.target
 
@@ -10,7 +10,7 @@ Environment=HOME=/root
 Environment=PM2_HOME=/root/.pm2
 EnvironmentFile=/etc/nimbus-studio-maintenance.env
 WorkingDirectory=/home/Nimbus-Chat/vps
-ExecStart=/usr/bin/node /home/Nimbus-Chat/vps/studioMaintenance.js
+ExecStart=/usr/bin/node /home/Nimbus-Chat/vps/serviceMaintenance.js
 NoNewPrivileges=true
 Restart=on-failure
 RestartSec=4

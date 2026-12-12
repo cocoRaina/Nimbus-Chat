@@ -126,9 +126,6 @@ const authenticate = (req, res, next) => {
   return res.status(401).json({ error: 'Missing authentication' })
 }
 
-const { createStudioAuth } = require('./studioAuth')
-require('./codexStudio').mountCodexStudio(app, createStudioAuth(), process.env, requestStudioRestart)
-
 // ── Danger level classification ──────────────────────────────────────
 const DANGER_LEVELS = {
   green: ['health', 'status', 'logs', 'query_readonly', 'git_status', 'git_log', 'file_read'],
@@ -1200,19 +1197,11 @@ app.post('/api/service/restart', authenticate, (req, res) => {
   return sendServiceRestart(res, appName)
 })
 
-function requestStudioRestart(res) {
-  return sendServiceRestart(res, PM2_APP_NAME, true)
-}
-
-function sendServiceRestart(res, appName, requireIdle = false) {
+function sendServiceRestart(res, appName) {
   // In-process async tasks die with us; detached ones survive. Warn the caller.
   let runningInProc = 0
   for (const [, t] of asyncTasks) if (t.status === 'running') runningInProc++
 
-  if (requireIdle && runningInProc) {
-    res.status(409).json({ error: '有后台任务正在运行，请结束后再重启。' })
-    return false
-  }
   if (!/^[A-Za-z0-9_][\w.@-]*$/.test(appName)) {
     res.status(400).json({ error: '无效的服务名称。' })
     return false

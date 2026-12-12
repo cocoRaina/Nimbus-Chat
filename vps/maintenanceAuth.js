@@ -1,4 +1,4 @@
-function createStudioAuth(env = process.env, makeClient = (...args) => require('@supabase/supabase-js').createClient(...args)) {
+function createMaintenanceAuth(env = process.env, makeClient = (...args) => require('@supabase/supabase-js').createClient(...args)) {
   const key = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_SERVICE_ROLE_KEY
   let client
   try {
@@ -13,15 +13,15 @@ function createStudioAuth(env = process.env, makeClient = (...args) => require('
       })
     }
   } catch {
-    // Keep Studio closed if the project's auth configuration is unusable.
+    // Keep maintenance endpoints closed if the project's auth configuration is unusable.
   }
 
   return async (req, res, next) => {
     const match = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(req.headers.authorization ?? '')
     if (!match || match[1].length > 8192) {
-      return res.status(401).json({ error: '请重新登录 Nimbus 后打开 Studio。' })
+      return res.status(401).json({ error: '请重新登录 Nimbus。' })
     }
-    if (!client) return res.status(503).json({ error: 'Studio 账号验证暂不可用。' })
+    if (!client) return res.status(503).json({ error: '维修账号验证暂不可用。' })
 
     let verified
     try { verified = await client.auth.getUser(match[1]) }
@@ -35,7 +35,7 @@ function createStudioAuth(env = process.env, makeClient = (...args) => require('
     }
     const user = verified.data?.user
     if (!user?.id || user.role !== 'authenticated' || user.is_anonymous) {
-      return res.status(403).json({ error: '此账号没有 Studio 访问权限。' })
+      return res.status(403).json({ error: '此账号没有维修权限。' })
     }
     req.authMethod = 'jwt'
     req.user = { role: user.role, sub: user.id }
@@ -43,4 +43,4 @@ function createStudioAuth(env = process.env, makeClient = (...args) => require('
   }
 }
 
-module.exports = { createStudioAuth }
+module.exports = { createMaintenanceAuth }

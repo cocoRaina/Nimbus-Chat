@@ -1,7 +1,7 @@
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const { setTimeout: delay } = require('node:timers/promises')
-const { createStudioAuth } = require('./studioAuth')
+const { createMaintenanceAuth } = require('./maintenanceAuth')
 
 const run = promisify(execFile)
 const gatewayUrl = 'http://127.0.0.1:3000'
@@ -57,7 +57,7 @@ function createOperations({ exec = run, request = fetch, pause = delay } = {}) {
       }
 
       if (await gatewayHealthy()) {
-        return { code: 409, error: 'Nimbus API 当前健康。如需重启，请使用 Studio 里的「重启 Nimbus API」。' }
+        return { code: 409, error: 'Nimbus API 当前健康，无需恢复。' }
       }
       await pause(1800)
       if (await gatewayHealthy()) return { code: 409, error: 'Nimbus API 已恢复，未执行重启。' }
@@ -114,14 +114,14 @@ function mountMaintenance(app, authenticate, owner, operations = createOperation
 
 if (require.main === module) {
   const express = require('express')
-  const owner = process.env.NIMBUS_CODEX_USER_ID
+  const owner = process.env.NIMBUS_MAINTENANCE_USER_ID || process.env.NIMBUS_CODEX_USER_ID
   if (!owner || !process.env.SUPABASE_URL || !(process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY)) {
     throw new Error('Maintenance requires an owner and Supabase publishable credentials')
   }
   const app = express()
   app.disable('x-powered-by')
   app.use(express.json({ limit: '1kb' }))
-  mountMaintenance(app, createStudioAuth(), owner)
+  mountMaintenance(app, createMaintenanceAuth(), owner)
   app.listen(3011, '127.0.0.1')
 }
 
