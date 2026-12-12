@@ -587,9 +587,16 @@ const HomePage = ({ user, mode = "default" }: HomePageProps) => {
         aria-label="选择首页壁纸" onChange={(event) => void handleBgImageSelected(event)} />
     </section>
 
-    <Link className="glass-card home-preferences-link" to="/?edit=1">
-      编辑首页组件 <span aria-hidden="true">›</span>
-    </Link>
+    {mode === "appearance" ? (
+      <Link className="settings-link-card" to="/?edit=1">
+        <span className="settings-card-copy"><strong>首页布局</strong><small>调整首页组件和摆放顺序</small></span>
+        <span className="settings-card-chevron" aria-hidden="true">›</span>
+      </Link>
+    ) : (
+      <Link className="glass-card home-preferences-link" to="/?edit=1">
+        编辑首页组件 <span aria-hidden="true">›</span>
+      </Link>
+    )}
 
     <section className={mode === "appearance" ? "blue-panel home-settings-card" : "glass-card home-settings-card"}>
       <h2 className="home-settings-title ui-title">在一起时间</h2>

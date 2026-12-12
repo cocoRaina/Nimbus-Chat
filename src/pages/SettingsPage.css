@@ -135,8 +135,8 @@
 .catalog-result-item,
 .catalog-dropdown {
   border-radius: 12px;
-  border: 1px solid rgba(197, 214, 236, 0.5);
-  background: rgba(255, 255, 255, 0.9);
+  background: #fff;
+  box-shadow: 0 1px 8px rgb(47 68 96 / 9%);
 }
 
 .model-select-card {
@@ -372,9 +372,10 @@
   align-items: flex-start;
   gap: 2px;
   padding: 8px 10px;
-  border: 1px solid #DCE7F2;
-  border-radius: 8px;
+  border: 0;
+  border-radius: 12px;
   background: #fff;
+  box-shadow: 0 1px 8px rgb(47 68 96 / 9%);
   cursor: pointer;
   text-align: left;
 }
@@ -493,7 +494,7 @@
   padding: 16px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .settings-page > .settings-section,
-.settings-category-list {
+.settings-category-cards {
   width: min(100%, 580px);
   min-width: 0;
   margin-inline: auto;
@@ -506,15 +507,6 @@
 }
 .settings-form :is(input, select, textarea, button) { min-width: 0; max-width: 100%; }
 .settings-form :is(label, p, .settings-hint) { overflow-wrap: anywhere; }
-.settings-category-list a {
-  display: flex;
-  justify-content: space-between;
-  padding: 14px 2px;
-  min-height: 46px;
-  border-bottom: 1px solid var(--blue-divider);
-  color: var(--blue-ink);
-  text-decoration: none;
-}
 @media (max-width: 560px) {
   .settings-form .model-select-row { display: flex; flex-wrap: wrap; align-items: center; }
   .settings-form .model-select-row label { flex-basis: 100%; }
@@ -554,12 +546,12 @@
   color: var(--blue-ink);
 }
 
-.settings-group.app-shell,
-.settings-group .settings-header { background: var(--blue-bg); }
+.settings-shell.app-shell,
+.settings-shell .settings-header { background: var(--blue-bg); }
 .settings-group .settings-header { justify-content: flex-start; gap: 8px; }
 .settings-group .settings-header h1 { font-size: 25px; color: var(--blue-ink); }
 .settings-group .settings-header .header-spacer { display: none; }
-.settings-group .settings-page { gap: 20px; }
+.settings-shell .settings-page { gap: 20px; }
 .settings-group .settings-page > :is(.settings-section, .home-preferences, .settings-service-tools) {
   width: min(100%, 580px);
   max-width: 580px;
@@ -571,17 +563,68 @@
   color: var(--blue-ink);
 }
 .settings-group .home-preferences { padding-block: 0; }
-.settings-group .home-preferences-link {
-  min-height: 44px;
-  padding: 0 0 16px;
-  border: 0;
-  border-bottom: 1px solid var(--blue-border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.settings-group :is(.settings-section, .home-settings-card, .service-maintenance) {
+.settings-shell :is(.settings-section, .home-settings-card, .service-maintenance) {
   padding: var(--blue-card-padding);
+  border-radius: var(--blue-card-radius);
+  background: #fff;
+  border: 0;
+  box-shadow: 0 2px 10px rgb(47 68 96 / 6%);
+}
+.settings-shell .rc-card {
+  border: 0;
+  background: #fff;
+  box-shadow: 0 1px 8px rgb(47 68 96 / 9%);
+}
+.settings-shell .settings-persona-section { padding: 0; background: transparent; box-shadow: none; }
+.settings-link-list,
+.settings-group :is(.home-preferences, .settings-service-tools) {
+  display: grid;
+  gap: 10px;
+}
+.settings-link-card,
+.settings-prompt-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 62px;
+  padding: 12px 15px;
+  color: var(--blue-ink);
+  text-decoration: none;
+}
+.settings-link-card {
+  border-radius: var(--blue-card-radius);
+  background: #fff;
+  box-shadow: 0 2px 10px rgb(47 68 96 / 6%);
+}
+.settings-card-copy { display: grid; gap: 4px; min-width: 0; }
+.settings-card-copy strong { font-size: 15px; font-weight: 650; }
+.settings-card-copy small {
+  overflow: hidden;
+  color: var(--blue-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-card-chevron { color: var(--blue-muted); flex: none; font-size: 22px; line-height: 1; }
+.settings-link-card:active,
+.settings-prompt-disclosure > summary:active { background: var(--blue-light); }
+.settings-prompt-disclosure {
+  overflow: hidden;
+  background: #fff;
+  border-radius: var(--blue-card-radius);
+  box-shadow: 0 2px 10px rgb(47 68 96 / 6%);
+}
+.settings-prompt-disclosure > summary { cursor: pointer; list-style: none; }
+.settings-prompt-disclosure > summary::-webkit-details-marker { display: none; }
+.settings-prompt-disclosure[open] .settings-card-chevron { transform: rotate(90deg); }
+.settings-prompt-disclosure[open] > summary small { display: none; }
+.settings-prompt-editor { display: grid; gap: 10px; padding: 0 12px 12px; }
+.settings-prompt-editor textarea.system-prompt {
+  width: 100%;
+  min-height: min(42vh, 300px);
+  resize: vertical;
+  background: var(--blue-bg);
 }
 .settings-inline-export .export-card {
   padding: 0;

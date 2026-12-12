@@ -7,7 +7,7 @@ import ExportPage from './ExportPage'
 import ServiceMaintenancePage from './ServiceMaintenancePage'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAppBack } from '../navigation/useAppBack'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import ConfirmDialog from '../components/ConfirmDialog'
 import LocalAvatar from '../components/LocalAvatar'
@@ -53,6 +53,21 @@ import {
   resolveSyzygyReplyPrompt,
 } from '../constants/aiOverlays'
 import './SettingsPage.css'
+
+function PromptDisclosure({ title, value, children }: { title: string; value: string; children: ReactNode }) {
+  return (
+    <details className="settings-prompt-disclosure">
+      <summary>
+        <span className="settings-card-copy">
+          <strong>{title}</strong>
+          <small>{value.trim().replace(/\s+/g, ' ') || '点击填写'}</small>
+        </span>
+        <span className="settings-card-chevron" aria-hidden="true">›</span>
+      </summary>
+      <div className="settings-prompt-editor">{children}</div>
+    </details>
+  )
+}
 
 type OpenRouterModel = {
   id: string
@@ -946,10 +961,10 @@ const SettingsPage = ({
           <ExportPage user={user} embedded />
         </section>}
         {sections.includes('advanced') ? (
-          <nav className="settings-category-list" aria-label="高级设置分类">
+          <nav className="settings-link-list settings-category-cards" aria-label="高级设置分类">
             {advancedSections.map((key) => (
-              <Link key={key} to={`/settings/preferences?section=${key}`}>
-                {titles[key]} <span aria-hidden="true">›</span>
+              <Link className="settings-link-card" key={key} to={`/settings/preferences?section=${key}`}>
+                {titles[key]} <span className="settings-card-chevron" aria-hidden="true">›</span>
               </Link>
             ))}
           </nav>
@@ -1628,101 +1643,100 @@ const SettingsPage = ({
       ) : null}
       {sections.includes('wake') && <WakeSettings className={sectionClass} title={category ? titles.wake : undefined} />}
       {sections.includes('persona') ? (
-      <section className={sectionClass}>
+      <section className={sectionClass + ' settings-persona-section'}>
           {category && <h2>{titles.persona}</h2>}
           <div className="settings-form">
-            <textarea
-              className="system-prompt"
-              placeholder="例如：你是一个耐心的助手，请用简洁的方式回答。"
-              value={draftSystemPrompt}
-              onChange={(event) => handleSystemPromptChange(event.target.value)}
-            />
-            <div className="system-prompt-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={!hasUnsavedSystemPrompt}
-                onClick={() => void handleSaveSystemPrompt()}
-              >
-                保存
-              </button>
-              {systemPromptStatus === 'saved' ? (
-                <span className="system-prompt-status">已保存</span>
-              ) : null}
-            </div>
-
-            <div className="settings-subhead">🐱 我的主页</div>
-            <p className="field-help">仅用于我的主页；基础系统提示词保持不变。</p>
-            <textarea
-              className="system-prompt"
-              value={draftSnackSystemPrompt}
-              onChange={(event) => handleSnackOverlayChange(event.target.value)}
-            />
-            <div className="system-prompt-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={!hasUnsavedSnackOverlay}
-                onClick={() => void handleSaveSnackOverlay()}
-              >
-                保存
-              </button>
-              <button type="button" className="ghost" onClick={handleResetSnackOverlay}>
-                恢复默认
-              </button>
-              {snackOverlayStatus === 'saved' ? (
-                <span className="system-prompt-status">已保存</span>
-              ) : null}
-            </div>
-
-            <div className="settings-subhead">🐺 TA的主页</div>
-            <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">发帖风格（TA Post Prompt）</h2>
-              <p>控制发帖按钮的文风与输出约束。</p>
-            </div>
-            <textarea
-              className="system-prompt"
-              value={draftSyzygyPostPrompt}
-              onChange={(event) => handleSyzygyPostPromptChange(event.target.value)}
-            />
-            <div className="system-prompt-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={!hasUnsavedSyzygyPostPrompt}
-                onClick={() => void handleSaveSyzygyPostPrompt()}
-              >
-                保存
-              </button>
-              <button type="button" className="ghost" onClick={handleResetSyzygyPostPrompt}>
-                恢复默认
-              </button>
-              {syzygyPostStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
-            </div>
-
-            <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">回复风格（TA Reply Prompt）</h2>
-              <p>控制AI回复的语气与长度。</p>
-            </div>
-            <textarea
-              className="system-prompt"
-              value={draftSyzygyReplyPrompt}
-              onChange={(event) => handleSyzygyReplyPromptChange(event.target.value)}
-            />
-            <div className="system-prompt-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={!hasUnsavedSyzygyReplyPrompt}
-                onClick={() => void handleSaveSyzygyReplyPrompt()}
-              >
-                保存
-              </button>
-              <button type="button" className="ghost" onClick={handleResetSyzygyReplyPrompt}>
-                恢复默认
-              </button>
-              {syzygyReplyStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
-            </div>
+            <PromptDisclosure title="基础人设" value={draftSystemPrompt}>
+              <textarea
+                className="system-prompt"
+                aria-label="基础人设"
+                placeholder="例如：你是一个耐心的助手，请用简洁的方式回答。"
+                value={draftSystemPrompt}
+                onChange={(event) => handleSystemPromptChange(event.target.value)}
+              />
+              <div className="system-prompt-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!hasUnsavedSystemPrompt}
+                  onClick={() => void handleSaveSystemPrompt()}
+                >
+                  保存
+                </button>
+                {systemPromptStatus === 'saved' ? (
+                  <span className="system-prompt-status">已保存</span>
+                ) : null}
+              </div>
+            </PromptDisclosure>
+            <PromptDisclosure title="我的主页" value={draftSnackSystemPrompt}>
+              <p className="field-help">仅用于我的主页；基础系统提示词保持不变。</p>
+              <textarea
+                className="system-prompt"
+                aria-label="我的主页"
+                value={draftSnackSystemPrompt}
+                onChange={(event) => handleSnackOverlayChange(event.target.value)}
+              />
+              <div className="system-prompt-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!hasUnsavedSnackOverlay}
+                  onClick={() => void handleSaveSnackOverlay()}
+                >
+                  保存
+                </button>
+                <button type="button" className="ghost" onClick={handleResetSnackOverlay}>
+                  恢复默认
+                </button>
+                {snackOverlayStatus === 'saved' ? (
+                  <span className="system-prompt-status">已保存</span>
+                ) : null}
+              </div>
+            </PromptDisclosure>
+            <PromptDisclosure title="TA 的发帖风格" value={draftSyzygyPostPrompt}>
+              <textarea
+                className="system-prompt"
+                aria-label="TA 的发帖风格"
+                value={draftSyzygyPostPrompt}
+                onChange={(event) => handleSyzygyPostPromptChange(event.target.value)}
+              />
+              <div className="system-prompt-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!hasUnsavedSyzygyPostPrompt}
+                  onClick={() => void handleSaveSyzygyPostPrompt()}
+                >
+                  保存
+                </button>
+                <button type="button" className="ghost" onClick={handleResetSyzygyPostPrompt}>
+                  恢复默认
+                </button>
+                {syzygyPostStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
+              </div>
+            </PromptDisclosure>
+            <PromptDisclosure title="TA 的回复风格" value={draftSyzygyReplyPrompt}>
+              <textarea
+                className="system-prompt"
+                aria-label="TA 的回复风格"
+                value={draftSyzygyReplyPrompt}
+                onChange={(event) => handleSyzygyReplyPromptChange(event.target.value)}
+              />
+              <div className="system-prompt-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!hasUnsavedSyzygyReplyPrompt}
+                  onClick={() => void handleSaveSyzygyReplyPrompt()}
+                >
+                  保存
+                </button>
+                <button type="button" className="ghost" onClick={handleResetSyzygyReplyPrompt}>
+                  恢复默认
+                </button>
+                {syzygyReplyStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
+              </div>
+            </PromptDisclosure>
           </div>
       </section>
       ) : null}
@@ -1730,9 +1744,15 @@ const SettingsPage = ({
 
         {group === 'services' && <div className="settings-service-tools">
           <ServiceMaintenancePage embedded />
-          <nav className="settings-category-list" aria-label="诊断工具">
-            <Link to="/usage">用量与诊断 <span aria-hidden="true">›</span></Link>
-            <Link to="/console">Console <span aria-hidden="true">›</span></Link>
+          <nav className="settings-link-list" aria-label="诊断工具">
+            <Link className="settings-link-card" to="/usage">
+              <span className="settings-card-copy"><strong>用量与诊断</strong><small>查看 Token、缓存命中和费用</small></span>
+              <span className="settings-card-chevron" aria-hidden="true">›</span>
+            </Link>
+            <Link className="settings-link-card" to="/console">
+              <span className="settings-card-copy"><strong>Console</strong><small>查看操作记录</small></span>
+              <span className="settings-card-chevron" aria-hidden="true">›</span>
+            </Link>
           </nav>
         </div>}
 

@@ -267,7 +267,14 @@ html.no-fx .blue-simple { background: var(--blue-bg); }
   font-size: 13px;
   font-weight: 650;
 }
-.blue-profile-card { padding-inline: 12px; }
-.blue-profile-card .blue-directory-row { min-height: 52px; }
-.blue-profile-card .blue-directory-row:last-child { border-bottom: 0; }
+.blue-profile-card { display: grid; gap: 8px; background: transparent; border: 0; }
+.blue-profile-card .blue-directory-row {
+  min-height: 56px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: var(--blue-card-radius);
+  background: #fff;
+  box-shadow: 0 2px 10px rgb(47 68 96 / 6%);
+}
+.blue-profile-card .blue-directory-row:active { background: var(--blue-light); }
 .blue-profile-card .blue-directory-row > svg { color: var(--blue-strong); }
