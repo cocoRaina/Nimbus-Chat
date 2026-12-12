@@ -27,9 +27,13 @@ const WEATHER_CODE_LABEL: Record<number, string> = {
   51: '小毛毛雨',
   53: '毛毛雨',
   55: '毛毛雨',
+  56: '冻毛毛雨',
+  57: '冻毛毛雨',
   61: '小雨',
   63: '雨',
   65: '大雨',
+  66: '冻雨',
+  67: '冻雨',
   71: '小雪',
   73: '雪',
   75: '大雪',
@@ -41,15 +45,21 @@ const WEATHER_CODE_LABEL: Record<number, string> = {
   86: '大阵雪',
   95: '雷雨',
   96: '雷雨夹冰雹',
+  97: '强雷雨',
   99: '雷雨夹冰雹',
 }
 
-export type WeatherSnapshot = {
-  fetchedAt: number
+type WeatherReading = {
   temperatureC: number
   feelsLikeC: number
   condition: string
   windKmh: number
+  weatherCode?: number
+  isDay?: boolean
+}
+
+export type WeatherSnapshot = WeatherReading & {
+  fetchedAt: number
   city: string | null
   lat: number
   lon: number
@@ -186,7 +196,7 @@ const fetchQWeather = async (
   lat: number,
   lon: number,
   cred: QWeatherCredential,
-): Promise<{ data: { temperatureC: number; feelsLikeC: number; condition: string; windKmh: number } | null; error: string | null }> => {
+): Promise<{ data: WeatherReading | null; error: string | null }> => {
   try {
     const headers = await buildQWeatherHeaders(cred)
     const controller = new AbortController()
@@ -199,17 +209,19 @@ const fetchQWeather = async (
     }
     const d = (await r.json()) as {
       code?: string
-      now?: { temp?: string; feelsLike?: string; text?: string; windSpeed?: string }
+      now?: { temp?: string; feelsLike?: string; text?: string; windSpeed?: string; icon?: string }
     }
     if (d.code !== '200' || !d.now) {
       return { data: null, error: `API code ${d.code ?? '?'}` }
     }
     const now = d.now
+    const iconCode = Number.parseInt(now.icon ?? '', 10)
     return {
       data: {
         temperatureC: Math.round(Number(now.temp ?? 0)),
         feelsLikeC: Math.round(Number(now.feelsLike ?? 0)),
         condition: now.text ?? '未知天气',
+        ...(Number.isInteger(iconCode) ? { weatherCode: iconCode } : {}),
         windKmh: Math.round(Number(now.windSpeed ?? 0)),
       },
       error: null,
@@ -223,12 +235,12 @@ const fetchQWeather = async (
 const fetchOpenMeteo = async (
   lat: number,
   lon: number,
-): Promise<{ temperatureC: number; feelsLikeC: number; condition: string; windKmh: number } | null> => {
+): Promise<WeatherReading | null> => {
   try {
     const url =
       `https://api.open-meteo.com/v1/forecast` +
       `?latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto`
+      `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day&timezone=auto`
     const r = await fetch(url)
     if (!r.ok) return null
     const data = (await r.json()) as {
@@ -236,6 +248,7 @@ const fetchOpenMeteo = async (
         temperature_2m?: number
         apparent_temperature?: number
         weather_code?: number
+        is_day?: number
         wind_speed_10m?: number
       }
     }
@@ -245,6 +258,8 @@ const fetchOpenMeteo = async (
       temperatureC: Math.round(c.temperature_2m ?? 0),
       feelsLikeC: Math.round(c.apparent_temperature ?? 0),
       condition: WEATHER_CODE_LABEL[c.weather_code ?? -1] ?? '未知天气',
+      weatherCode: c.weather_code,
+      ...(c.is_day === 0 || c.is_day === 1 ? { isDay: c.is_day === 1 } : {}),
       windKmh: Math.round(c.wind_speed_10m ?? 0),
     }
   } catch {

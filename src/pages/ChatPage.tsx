@@ -98,10 +98,16 @@ const buzz = (style: ImpactStyle = ImpactStyle.Light) => {
 // 长按 AI 消息时的快捷表情回应（Telegram 风格一排）。再点同一个 = 撤销。
 const QUICK_REACTIONS = ['❤️', '🥺', '😂', '😮', '😢', '👍']
 
-function FileGlyph() {
+const attachmentIconPaths = {
+  camera: 'M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z',
+  gallery: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M4 16l5-5 4 4 3-3 4 4 M16.5 8h.01',
+  file: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h6',
+} as const
+
+function AttachmentGlyph({ name }: { name: keyof typeof attachmentIconPaths }) {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+      <path d={attachmentIconPaths[name]} />
     </svg>
   )
 }
@@ -130,7 +136,7 @@ function ChatFileCard({ file }: { file: ChatFile }) {
         disabled={saving}
         aria-label={`保存 ${file.name}`}
       >
-        <FileGlyph />
+        <AttachmentGlyph name="file" />
         <span className="chat-file-card__copy">
           <strong>{file.name}</strong>
           <small>{fileByteLength(file.content).toLocaleString()} B</small>
@@ -2326,7 +2332,7 @@ const ChatPage = ({
                 className={`attachment-preview-item${att.type === 'file' ? ' attachment-preview-item--file' : ''}`}
               >
                 {att.type === 'file'
-                  ? <><FileGlyph /><span title={att.name}>{att.name}</span></>
+                  ? <><AttachmentGlyph name="file" /><span title={att.name}>{att.name}</span></>
                   : <img src={att.url} alt="待发送图片" />}
                 <button
                   type="button"
@@ -2628,7 +2634,7 @@ const ChatPage = ({
                 className="attach-panel__tile"
                 onClick={() => void openNativeCamera()}
               >
-                <span className="attach-panel__tile-icon">📷</span>
+                <span className="attach-panel__tile-icon"><AttachmentGlyph name="camera" /></span>
                 <span className="attach-panel__tile-label">拍照</span>
               </button>
               <button
@@ -2636,7 +2642,7 @@ const ChatPage = ({
                 className="attach-panel__tile"
                 onClick={() => void openNativeGallery()}
               >
-                <span className="attach-panel__tile-icon">🖼</span>
+                <span className="attach-panel__tile-icon"><AttachmentGlyph name="gallery" /></span>
                 <span className="attach-panel__tile-label">从相册</span>
               </button>
               <button
@@ -2645,7 +2651,7 @@ const ChatPage = ({
                 title={`文本文件，每个最多 ${chatFileMaxKb} KB`}
                 onClick={() => { setOpenAttachMenu(false); documentInputRef.current?.click() }}
               >
-                <span className="attach-panel__tile-icon"><FileGlyph /></span>
+                <span className="attach-panel__tile-icon"><AttachmentGlyph name="file" /></span>
                 <span className="attach-panel__tile-label">文件</span>
               </button>
             </div>

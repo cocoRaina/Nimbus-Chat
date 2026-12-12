@@ -26,6 +26,7 @@ import {
 import { createTodayCheckin, fetchRecentCheckins } from "../storage/supabaseSync";
 import { supabase } from "../supabase/client";
 import { fetchCurrentWeather, peekCachedWeather, type WeatherSnapshot } from "../storage/weather";
+import WeatherIcon from "../components/WeatherIcon";
 import "./HomePage.css";
 
 const iconPaths = {
@@ -36,9 +37,6 @@ const iconPaths = {
   heart: "M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5z",
   moon: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11Z",
   note: "M4 20 21 3M7 17c-4-7 2-14 14-14-1 10-6 14-14 14Z",
-  cloud: "M7 18h11a4 4 0 1 0-1-8 6 6 0 0 0-11 1 3.5 3.5 0 0 0 1 7Z",
-  sun: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z",
-  rain: "M7 15h11a4 4 0 1 0-1-8A6 6 0 0 0 6 8a3.5 3.5 0 0 0 1 7Zm2 3-1 3m6-3-1 3m6-3-1 3",
 } as const;
 
 function HomeIcon({ name }: { name: keyof typeof iconPaths }) {
@@ -117,8 +115,27 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
 
   useEffect(() => {
     if (variant === "weather") {
-      void fetchCurrentWeather().then((snap) => { if (snap) setWx(snap); });
-      return;
+      let active = true;
+      let refreshing = false;
+      const refresh = async () => {
+        if (document.hidden || refreshing) return;
+        refreshing = true;
+        try {
+          const snap = await fetchCurrentWeather();
+          if (active && snap) setWx(snap);
+        } finally {
+          refreshing = false;
+        }
+      };
+      const onVisible = () => void refresh();
+      void refresh();
+      const timer = window.setInterval(onVisible, 20 * 60 * 1000);
+      document.addEventListener("visibilitychange", onVisible);
+      return () => {
+        active = false;
+        window.clearInterval(timer);
+        document.removeEventListener("visibilitychange", onVisible);
+      };
     }
     if (!supabase) return;
     const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
@@ -136,14 +153,13 @@ function WeatherMoodCard({ variant }: { variant: "weather" | "mood" }) {
       });
   }, [variant]);
 
-  const weatherIcon = /晴/.test(wx?.condition ?? "") ? "sun" : /雨|雷|雪/.test(wx?.condition ?? "") ? "rain" : "cloud";
 
   return variant === "weather" ? (
     <section className="home-weather home-card2 glass-card" aria-label="今日天气">
       <div className="home-card2-label">{wx?.city || "今日天气"}</div>
       <div className="home-weather-reading">
         <strong>{wx ? `${Math.round(wx.temperatureC)}°` : "—"}</strong>
-        <HomeIcon name={weatherIcon} />
+        <WeatherIcon weather={wx} />
       </div>
       <div className="home-card2-sub">{wx?.condition || "等待天气数据"}</div>
     </section>

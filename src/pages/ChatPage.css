@@ -495,8 +495,9 @@
   background: #DCE7F2;
 }
 .attach-panel__tile-icon {
-  font-size: 26px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  color: var(--ab-deep-soft);
 }
 .attach-panel__tile-label {
   font-size: 12px;

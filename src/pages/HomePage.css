@@ -936,7 +936,8 @@ html.no-fx .home-page.app-shell.home-page--has-bg {
 .home-widget[data-size="1x1"] .home-couple__count strong { font-size: 24px; }
 .home-widget .home-weather { display: grid; align-content: space-between; gap: 6px; }
 .home-weather-reading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.home-weather-reading svg { width: min(34%, 42px); color: var(--blue-strong); fill: var(--blue-mist); }
+.home-weather-icon { display: block; width: min(36%, 52px); flex: 0 0 auto; }
+.home-weather-icon img { display: block; width: 100%; height: auto; }
 .home-widget[data-size="1x1"] .home-weather-reading { flex-wrap: wrap; }
 .home-widget[data-size="1x1"] .home-weather-reading strong { font-size: 27px; }
 .home-page :is(.home-card2-label, .home-shenmu-head, .home-dates-head) {
