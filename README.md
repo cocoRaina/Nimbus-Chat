@@ -36,7 +36,7 @@
 - [**Prompt Caching 入门（给所有人）**](docs/guides/prompt-caching.md) — 不依赖本项目的通用教程，可直接分享：原理、挑中转、两要件、怎么验证、踩坑
 - [**Prompt Caching 指南（实现 / 内部）**](docs/caching.md) — 缓存原理、各家中转对比、怎么配（金瓜瓜等）、怎么验证命中、块布局铁律、图片转文字、踩坑 FAQ
 - [**AI 长期记忆系统入门（给所有人）**](docs/guides/memory-system.md) — 通用教程，可直接分享：为什么 Claude 失忆、常驻注入 vs 按需搜索、向量检索、RRF 混合检索、记忆生命周期、去重、访问追踪、AI 自管理、最小实现代码
-- [**记忆系统（实现 / 内部）**](docs/features/memory.md) — 各表结构、混合检索实现、核心记忆生命周期、自动提取确认流程、去重逻辑、访问追踪、每条消息健康注入
+- [**记忆系统（实现 / 内部）**](docs/features/memory.md) — 页面入口、语义召回、自动收录与待审核、日周摘要和部署
 - [**情绪系统（沈暮的贪嗔痴念 + 生理体征）**](docs/features/mood-system.md) — 四相动力学（衰减/饥饿）、`<<MOOD>>` 自评 + 三层鲁棒解析、先衰减再加增量、护缓存（规则进 system / 旁白冻进消息 meta）、持久化、只读浮层面板（含心率/体温/和弦色）、成本
 - [**改动记录 & Debug 日志**](docs/changelog.md) — 按日期的改动 + 踩过的坑和修法
 
@@ -46,7 +46,7 @@
 
 ### 1. 创建 Supabase 项目
 
-[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表和主题总结由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。跨设备使用 Memo 前需要应用 [Memo 迁移](supabase/migrations/20261212154458_memo_items.sql)。
+[supabase.com](https://supabase.com) 新建项目 → SQL Editor 执行 `supabase/init.sql` → 检查扩展 `vector`、`pg_trgm`、`pg_net`、`pg_cron`。根据已有数据库版本应用尚未执行的增量迁移。书签表和主题总结由 [记忆库迁移](supabase/migrations/20261211120000_memory_workspace.sql) 创建。跨设备使用 Memo 前需要应用 [Memo 迁移](supabase/migrations/20261212154458_memo_items.sql)。新版记忆函数的数据库迁移和 Vault 配置见 [记忆函数部署](docs/features/memory.md#记忆函数部署)。
 
 **按个人单账号部署。** 建立自己的账号后，在 Supabase Auth 关闭新用户注册和匿名登录。记忆、日记、交接信和时间轴的现有策略允许已认证账号访问全表。开放给其他账号之前，应先完成数据隔离和权限检查。详见下文 [Supabase 项目要求](#supabase-项目要求)。
 
@@ -108,13 +108,13 @@ cd android && ./gradlew assembleDebug
 | 机制 | 在聊天中怎么用 |
 | --- | --- |
 | 核心记忆 | 在记忆库点「设为核心」。锁定条目进入系统提示词的缓存前缀，适合长期偏好、重要约定和稳定的关系信息。 |
-| 普通记忆 | 聊天时用语义和关键词检索相关资料，从记忆、日记、交接信、时间轴等来源最多注入 3 条相关记忆。 |
-| 自动提取 | 开启后按会话计数，通常每 12 次用户发言生成一批候选，并有 10 分钟冷却。候选可在「待审核」里收录、修正或忽略。 |
+| 普通记忆 | 自动召回优先看语义，按压缩后实际发送的上下文去重，最多带 3 条。小机主动搜索时还可以用关键词、日期和标签。 |
+| 自动提取 | 开启后通常每 12 次用户发言尝试提取，间隔至少 10 分钟。明确的长期信息直接收录，需要核对的修订和周整理提案进入「待审核」。 |
 | 每日摘要与会话压缩 | 每日摘要按日期记录会话内容。会话压缩把较旧的对话浓缩后带入上下文，近期消息继续保留原文。 |
 
 从 **Life → 记忆库** 可以查看和编辑条目、恢复归档、查看摘要及每轮召回。长按聊天消息选「留个记忆书签」，就能保存原话入口。模型支持工具调用时，小机也能用 `memory_bookmark` 收藏当前会话最近一条有正文的用户消息，或查看近期书签。按主题整理时，可以选多条记忆写成主题总结，保留来源并支持撤销。
 
-记忆库的**书签、召回记录和可撤销的主题总结**参考了 [琥珀之心（Amber Heart）](https://github.com/lixiaomeng-eng/amber-heart-memory) 的功能设计。锁定记忆常驻、混合检索和自动提取沿用 Nimbus 原有管线。实现细节见 [记忆系统说明](docs/features/memory.md) 和 [Nimbus 记忆库改版提交](https://github.com/cocoRaina/Nimbus-Chat/commit/7ade7f5)。
+记忆库的**书签、召回记录和可撤销的主题总结**参考了 [琥珀之心（Amber Heart）](https://github.com/lixiaomeng-eng/amber-heart-memory) 的功能设计。页面和现行规则见 [记忆系统说明](docs/features/memory.md)。界面改版记录见 [Nimbus 记忆库改版提交](https://github.com/cocoRaina/Nimbus-Chat/commit/7ade7f5)。
 
 ### 🛠️ 工具调用
 
@@ -276,7 +276,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 | 设置样式和表单 | [Profile 与 Life](src/pages/BlueHourPages.tsx)、[SettingsPage](src/pages/SettingsPage.tsx)、[拆出的表单](src/pages/settings/) | 分类页打开即可编辑。检查保存后离开、重进、刷新能否读回。语音、天气、服务、自主唤醒各有自己的表单文件。 |
 | 聊天、思考与工具 | [ChatPage](src/pages/ChatPage.tsx)、[App 发送逻辑](src/App.tsx)、[工具定义](src/tools/definitions.ts) | 检查已保存历史、流式回复、思考折叠、工具卡片、停止和重试。UI 改动时重点复核请求结构及工具结果回传。 |
 | 缓存、模型和 API | [Anthropic 传输](src/api/anthropic.ts)、[供应商配置](src/storage/apiProvider.ts)、[缓存实现](docs/caching.md) | 记录实际渠道、API 格式、模型和请求前缀。用同一前缀的两轮请求检查缓存创建和读取字段。APK 与浏览器的请求头能力不同。 |
-| 记忆、摘要与书签 | [记忆库页面](src/pages/MemoryVaultPage.tsx)、[读取视图](src/pages/MemoryReadingViews.tsx)、[自动召回](src/storage/memoryRecall.ts)、[记忆实现](docs/features/memory.md) | 验证提取后进入待审核、核心记忆注入、来源可追溯、书签跳回原消息、会话压缩和每日摘要各自可读。涉及表或 RPC 时检查目标项目的迁移状态。 |
+| 记忆、摘要与书签 | [记忆库页面](src/pages/MemoryVaultPage.tsx)、[读取视图](src/pages/MemoryReadingViews.tsx)、[自动召回](src/storage/memoryRecall.ts)、[记忆实现](docs/features/memory.md) | 验证明确事实直接入库、含糊修订进入待审核，以及核心记忆注入、书签跳回原消息、每日摘要和会话压缩。涉及表或 RPC 时检查目标项目的迁移状态。 |
 | 语音与通话 | [VoiceSettings](src/pages/settings/VoiceSettings.tsx)、[TTS 配置](src/storage/ttsConfig.ts)、[TTS 函数](supabase/functions/tts/index.ts) | 区分模型列表拉取、语音合成、语音识别和通话。检查供应商配置保存与原生端重启后读回。 |
 | 通知与 VPS | [服务设置](src/pages/settings/ServiceSettings.tsx)、[维护页](src/pages/ServiceMaintenancePage.tsx)、[VPS 入口](vps/index.js)、[后台轮询配置](capacitor.config.ts) | 先确认消息是否已写入，再查本地通知、Web Push 或 Android 轮询。记录前台、锁屏、清理后台和强制停止各自的结果。 |
 
