@@ -50,10 +50,9 @@ jobs:
           echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Supabase CLI
-        if: steps.functions.outputs.names != ''
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.6.0
 
       - name: Deploy functions
         if: steps.functions.outputs.names != ''
