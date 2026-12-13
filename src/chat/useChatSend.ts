@@ -48,7 +48,8 @@ import { fetchOpenRouter } from '../api/openrouter'
 import { convertOpenAiRequestToAnthropic } from '../api/anthropic'
 import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from '../storage/apiProvider'
 import { ensureImageCaption, getImageCaption } from '../storage/imageCaptions'
-import { fetchAutoRecall, releaseInjectedRecalls } from '../storage/memoryRecall'
+import { fetchAutoRecall, formatAutoRecall } from '../storage/memoryRecall'
+import { buildAutoRecallQuery } from './recallQuery'
 import {
   buildStickerSystemSection,
   describeStickerMarkers,
@@ -428,8 +429,9 @@ export function useChatSend({
       // （本地 + 远端），随后的 payload 构建立刻读到，本轮即生效，重放稳定。
       let recallQuery = skipUser ? '' : content
       let recallTarget: ChatMessage | null = null
+      const sessionMsgs = messagesRef.current.filter((m) => m.sessionId === sessionId)
+      let earlierRecallMessages = sessionMsgs
       if (skipUser) {
-        const sessionMsgs = messagesRef.current.filter((m) => m.sessionId === sessionId)
         let lastAssistantIdx = -1
         for (let i = sessionMsgs.length - 1; i >= 0; i -= 1) {
           if (sessionMsgs[i].role === 'assistant') {
@@ -437,16 +439,19 @@ export function useChatSend({
             break
           }
         }
+        earlierRecallMessages = sessionMsgs.slice(0, lastAssistantIdx + 1)
         const freshUsers = sessionMsgs
           .slice(lastAssistantIdx + 1)
           .filter((m) => m.role === 'user' && !m.meta?.memoryRecall)
         if (freshUsers.length > 0) {
-          recallQuery = freshUsers.map((m) => m.content).join(' ')
+          recallQuery = freshUsers.map((m) => m.content).join('\n')
           recallTarget = freshUsers[freshUsers.length - 1]
         }
       }
-      const recallPromise: Promise<string | null> =
-        recallQuery.trim().length > 0 ? fetchAutoRecall(recallQuery) : Promise.resolve(null)
+      const previousUserTexts = earlierRecallMessages
+        .filter((message) => message.role === 'user').slice(-4).reverse().map((message) => message.content)
+      const autoRecallQuery = buildAutoRecallQuery(recallQuery, previousUserTexts)
+      const recallPromise = autoRecallQuery ? fetchAutoRecall(autoRecallQuery) : Promise.resolve([])
 
       // 开场简报：小机上一条发言还在上一个逻辑日（或全新会话）→ 今天第一轮
       // 取一次 [昨日回顾]。与召回并行，互不阻塞。
@@ -494,30 +499,13 @@ export function useChatSend({
       // 整段吞掉）。值本就是缓存 + 静态兜底，与 supabase 是否就绪无关。
       const healthSnap: string = healthSnapCache.value ?? '暂无数据（今天还没同步到任何健康记录）'
 
-      const recallSnap = await recallPromise
       const briefSnap = await briefPromise
       if (briefSnap) briefedDayBySession.set(sessionId, todayKey)
 
-      // 批量路径：把召回结果冻进已落库的那条用户消息。本地快照先更新（payload
-      // 构建从 messagesRef 读 meta.memoryRecall，本轮就能注入）；远端 fire-and-
-      // forget 同步（updateRemoteMessageMeta 按 id/client_id 匹配，行还没插完
-      // 就静默错过——本地才是本轮的数据源，丢远端只影响换设备重放）。
-      if ((recallSnap || briefSnap) && recallTarget) {
-        const stamped: ChatMessage = {
-          ...recallTarget,
-          pending: recallTarget.pending,
-          meta: {
-            ...(recallTarget.meta ?? {}),
-            ...(recallSnap ? { memoryRecall: recallSnap } : {}),
-            ...(briefSnap ? { dayBrief: briefSnap } : {}),
-          },
-        }
+      if (briefSnap && recallTarget) {
+        const stamped: ChatMessage = { ...recallTarget, meta: { ...recallTarget.meta, dayBrief: briefSnap } }
         applySnapshot(sessionsRef.current, updateMessage(messagesRef.current, stamped))
-        if (user && supabase) {
-          void updateRemoteMessageMeta(recallTarget.id, stamped.meta).catch((err: unknown) =>
-            console.warn('召回 meta 远端同步失败（本地已冻结）', err),
-          )
-        }
+        if (user && supabase) void updateRemoteMessageMeta(stamped.id, stamped.meta).catch(console.warn)
       }
 
       const userMeta: ChatMessage['meta'] = {
@@ -538,7 +526,6 @@ export function useChatSend({
           : {}),
         ...(healthSnap ? { healthSnapshot: healthSnap } : {}),
         ...(envSnap ? { envSnapshot: envSnap } : {}),
-        ...(recallSnap ? { memoryRecall: recallSnap } : {}),
         ...(briefSnap && !recallTarget ? { dayBrief: briefSnap } : {}),
         ...(awayRecap ? { awayRecap } : {}),
         ...(() => {
@@ -654,8 +641,15 @@ export function useChatSend({
               new Promise<never>((_, reject) => setTimeout(() => reject(new Error('supabase timeout')), 5000)),
             ])
               .then(({ message: savedUserMessage, updatedAt }) => {
+                const stamped = messagesRef.current.find((message) => message.clientId === clientId)
+                const recall = stamped?.meta?.memoryRecall
+                const meta = recall ? { ...savedUserMessage.meta, memoryRecall: recall } : savedUserMessage.meta
+                if (recall && savedUserMessage.meta?.memoryRecall !== recall) {
+                  void updateRemoteMessageMeta(savedUserMessage.id, meta).catch(console.warn)
+                }
                 const updatedMessages = updateMessage(messagesRef.current, {
                   ...savedUserMessage,
+                  meta,
                   pending: false,
                 })
                 const updatedSessions = sessionsRef.current.map((session) =>
@@ -1110,12 +1104,7 @@ export function useChatSend({
               // provider (e.g. deepseek via OpenRouter) is down.
               chatModel: effectiveModel,
               chatProvider: getActiveProvider(),
-              // 压缩前挖矿：被折叠进摘要的消息段先抽一遍结构化记忆；同时解除
-              // 召回注入的去重封印（被折叠的注入已随上下文消失，该重新放行）。
-              onCursorAdvance: (folded) => {
-                releaseInjectedRecalls()
-                mineFoldedMessagesForMemoryRef.current(folded)
-              },
+              onCursorAdvance: (folded) => mineFoldedMessagesForMemoryRef.current(folded),
             },
           )
           // Surface a summarizer failure the way keepalive failures are surfaced
@@ -1134,6 +1123,26 @@ export function useChatSend({
               requestDebug: { note: '压缩摘要生成失败（含聊天渠道兜底）——检查 Summarizer 提供商/模型/key' },
               forceRecord: true,
             })
+          }
+          // Deduplicate against what will actually be sent after compression.
+          // The same candidates can be reused without another search request.
+          const recallTargetId = skipUser ? recallTarget?.clientId : clientId
+          const visibleMessages = compressionOutcome.recentMessages
+          if (recallTargetId && autoRecallQuery) {
+            const recallRows = await recallPromise
+            const context = visibleMessages.flatMap((message) =>
+              [message.content, message.meta?.memoryRecall ?? ''])
+            if (compressionOutcome.summaryText) context.push(compressionOutcome.summaryText)
+            const index = visibleMessages.findIndex((message) => message.clientId === recallTargetId)
+            const line = index < 0 ? null : formatAutoRecall(autoRecallQuery, recallRows, context)
+            if (line) {
+              const target = visibleMessages[index]
+              const current = messagesRef.current.find((message) => message.clientId === recallTargetId) ?? target
+              const stamped = { ...current, meta: { ...current.meta, memoryRecall: line } }
+              visibleMessages[index] = stamped
+              applySnapshot(sessionsRef.current, updateMessage(messagesRef.current, stamped))
+              void updateRemoteMessageMeta(stamped.id, stamped.meta).catch(console.warn)
+            }
           }
           const baseMessages: ChatRequestMessage[] = []
           const cancelledProactive = skipUser ? null : readPendingProactive()

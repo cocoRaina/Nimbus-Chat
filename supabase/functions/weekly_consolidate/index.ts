@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { elapsedWeekStart, reviewedPatterns } from './patterns.ts'
 
 // 🌙 睡眠巩固（每周一凌晨 5:00 北京时间，cron 调；也可手动 POST 触发）。
 // 人在睡眠里把情景记忆固化成语义记忆——这里做同一件事：读近 14 天的每日
@@ -41,16 +42,14 @@ const CONSOLIDATE_PROMPT =
   '只输出 JSON 字符串数组，如 ["…","…"]，不要解释。'
 
 // 从模型输出里抠第一个 JSON 数组（模型偶尔包 markdown 代码块）。
-const parseArray = (raw: string): string[] => {
-  const m = /\[[\s\S]*\]/.exec(raw)
-  if (!m) return []
+const parseArray = (raw: string): unknown[] | null => {
+  const match = /\[[\s\S]*\]/.exec(raw)
+  if (!match) return null
   try {
-    const arr = JSON.parse(m[0])
-    return Array.isArray(arr)
-      ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length >= 8).map((x) => x.trim())
-      : []
+    const items: unknown = JSON.parse(match[0])
+    return Array.isArray(items) ? items : null
   } catch {
-    return []
+    return null
   }
 }
 
@@ -59,10 +58,11 @@ const callModel = async (
   apiKey: string,
   model: string,
   userPrompt: string,
-): Promise<string[] | null> => {
+): Promise<unknown[] | null> => {
   try {
     const r = await fetch(url, {
       method: 'POST',
+      signal: AbortSignal.timeout(16000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
@@ -107,6 +107,12 @@ Deno.serve(async (req: Request) => {
       ? settingsRow.memory_extract_model.trim()
       : null
 
+  const week = elapsedWeekStart(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()))
+  const { data: alreadyProposed, error: weekError } = await supa.from('memory_entries').select('id')
+    .eq('user_id', userId).eq('consolidation_week', week).limit(1)
+  if (weekError) return jsonResponse({ error: 'weekly history unavailable' }, 502)
+  if (alreadyProposed?.length) return jsonResponse({ ok: true, proposed: 0, skipped: 'already processed this week' })
+
   const since = new Date(Date.now() - LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10)
   const [digestsResult, memoriesResult, pendingResult] = await Promise.all([
     supa
@@ -118,14 +124,19 @@ Deno.serve(async (req: Request) => {
     supa
       .from('memory_entries')
       .select('content')
+      .eq('user_id', userId)
       .eq('status', 'pending')
       .eq('is_deleted', false)
       .limit(50),
   ])
 
+  if (digestsResult.error || memoriesResult.error || pendingResult.error) {
+    return jsonResponse({ error: 'weekly sources unavailable' }, 502)
+  }
   const digests = digestsResult.data ?? []
-  if (digests.length < MIN_DIGESTS) {
-    return jsonResponse({ ok: true, skipped: `only ${digests.length} digests in last ${LOOKBACK_DAYS}d (<${MIN_DIGESTS})` })
+  const dates = [...new Set(digests.map((digest) => digest.digest_date))]
+  if (dates.length < MIN_DIGESTS) {
+    return jsonResponse({ ok: true, skipped: `only ${dates.length} digest days in last ${LOOKBACK_DAYS}d (<${MIN_DIGESTS})` })
   }
 
   const known = [
@@ -137,7 +148,7 @@ Deno.serve(async (req: Request) => {
     `【近两周每日回顾】\n${digests.map((d: { digest_date: string; content: string }) => `${d.digest_date}：${d.content}`).join('\n')}\n\n` +
     `【已记住的长期记忆（不要重复提炼这些）】\n${known.map((c) => `- ${c}`).join('\n') || '（无）'}`
 
-  let proposals: string[] | null = null
+  let proposals: unknown[] | null = null
   let usedModel = ''
   if (extractModel && OPENROUTER_API_KEY) {
     proposals = await callModel(OR_CHAT_URL, OPENROUTER_API_KEY, extractModel, userPrompt)
@@ -151,23 +162,19 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'llm failed' }, 502)
   }
 
-  const picked = proposals.slice(0, MAX_PROPOSALS)
+  const picked = reviewedPatterns(proposals, known, dates).slice(0, MAX_PROPOSALS)
   if (picked.length === 0) {
     console.info('[巩固] 本周无达标模式，跳过')
     return jsonResponse({ ok: true, proposed: 0, model: usedModel })
   }
 
-  const { error: insertError } = await supa.from('memory_entries').insert(
-    picked.map((content) => ({
-      user_id: userId,
-      content,
-      source: 'consolidation',
-      status: 'pending',
+  const { data: inserted, error: insertError } = await supa.from('memory_entries').upsert(
+    picked.map(({ content, dates }, index) => ({
+      user_id: userId, content, source: 'consolidation', status: 'pending',
+      source_dates: dates, consolidation_week: week, consolidation_slot: index + 1,
     })),
-  )
-  if (insertError) {
-    return jsonResponse({ error: insertError.message }, 500)
-  }
-  console.info(`[巩固] 提炼 ${picked.length} 条模式记忆进待确认`, picked.map((p) => p.slice(0, 30)))
-  return jsonResponse({ ok: true, proposed: picked.length, items: picked, model: usedModel })
+    { onConflict: 'user_id,consolidation_week,consolidation_slot', ignoreDuplicates: true },
+  ).select('content')
+  if (insertError) return jsonResponse({ error: 'weekly memory save failed' }, 500)
+  return jsonResponse({ ok: true, proposed: inserted.length, items: inserted.map((row) => row.content), model: usedModel })
 })

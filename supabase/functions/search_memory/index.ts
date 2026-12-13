@@ -1,9 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { embedMemoryTexts } from '../_shared/memoryEmbedding.ts'
 import { rankRelatedMemories, relationTags } from './related.ts'
+import { autoRecallMinimum, buildKeywords, directAutoRecall, isAutoRecall } from './recallPolicy.ts'
 
-const SF_URL = 'https://api.siliconflow.cn/v1/embeddings'
-const MODEL = 'BAAI/bge-m3'
 const SILICONFLOW_API_KEY = Deno.env.get('SILICONFLOW_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
@@ -19,26 +19,6 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
     headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
   })
-
-// Build lexical keywords from the query for the hybrid (vector + keyword)
-// recall path. No Chinese tokenizer available on Supabase, so: ASCII
-// word/number tokens (>= 2 chars) for names/terms, and 2-char bigrams from
-// CJK runs (catches 咖啡 / 偏好 etc. that a pure-vector search may rank too
-// low). Capped to keep the ILIKE-any set small. The RPC matches these with
-// content ILIKE '%kw%' and fuses with the vector ranking via RRF.
-const buildKeywords = (q: string): string[] => {
-  const out = new Set<string>()
-  for (const m of q.matchAll(/[a-zA-Z0-9][a-zA-Z0-9'_-]*/g)) {
-    const t = m[0].toLowerCase()
-    if (t.length >= 2) out.add(t)
-  }
-  for (const m of q.matchAll(/[一-鿿]+/g)) {
-    const run = m[0]
-    if (run.length === 1) out.add(run)
-    for (let i = 0; i < run.length - 1; i += 1) out.add(run.slice(i, i + 2))
-  }
-  return Array.from(out).slice(0, 16)
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -62,6 +42,7 @@ Deno.serve(async (req: Request) => {
     // exclude_locked=true：排除锁定记忆（自动召回用——锁定的已常驻
     // system prompt，重复召回白占名额）。工具显式搜索不传，保持全量。
     exclude_locked?: boolean
+    mode?: 'auto' | 'manual'
   }
   try {
     payload = await req.json()
@@ -95,6 +76,7 @@ Deno.serve(async (req: Request) => {
   if (userError || !user) {
     return jsonResponse({ error: 'invalid auth token' }, 401)
   }
+  const auto = isAutoRecall(payload)
   const count = Math.max(1, Math.min(20, Math.floor(Number(payload.count ?? 5)) || 5))
   const category = typeof payload.category === 'string' && payload.category.trim().length > 0
     ? payload.category.trim()
@@ -126,42 +108,25 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const embedRes = await fetch(SF_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${SILICONFLOW_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: MODEL, input: query }),
-    })
-    if (!embedRes.ok) {
-      const text = await embedRes.text()
-      return jsonResponse({ error: `SiliconFlow ${embedRes.status}: ${text}` })
-    }
-    const embedData = await embedRes.json()
-    const queryEmbedding = embedData?.data?.[0]?.embedding
-    if (!Array.isArray(queryEmbedding)) {
-      return jsonResponse({ error: 'unexpected embedding response' })
-    }
+    const [queryEmbedding] = await embedMemoryTexts([query], SILICONFLOW_API_KEY, auto ? 2400 : 8000)
 
-    // 混合检索：向量召回 + 关键词（ILIKE）召回，RPC 内用 RRF 融合。
-    // 标签搜索时把相似度阈值降到 0（纯靠标签召回 + 相似度排序）。
+    // Automatic recall needs a semantic match. Explicit searches can
+    // still find exact keywords and expand related tags.
     const rpcParams: Record<string, unknown> = {
       query_embedding: queryEmbedding,
-      query_keywords: buildKeywords(query),
+      query_keywords: auto ? null : buildKeywords(query),
       match_count: count,
       filter_category: category,
       filter_table: filterTable,
       filter_tags: filterTags,
       filter_after: filterAfter,
       filter_before: filterBefore,
-      exclude_locked: payload.exclude_locked === true,
+      exclude_locked: auto || payload.exclude_locked === true,
     }
-    if (filterTags) {
-      rpcParams.min_similarity = 0.0
-    }
+    if (auto) rpcParams.min_similarity = autoRecallMinimum
+    else if (filterTags) rpcParams.min_similarity = 0.0
 
-    const lean = payload.lean === true
+    const lean = auto || payload.lean === true
     const [searchResult, periodResult, healthResult] = await Promise.all([
       supabase.rpc('search_memories_hybrid', rpcParams),
       lean
@@ -184,11 +149,11 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'RPC: ' + searchResult.error.message })
     }
 
-    const hits = searchResult.data ?? []
+    const hits = auto ? directAutoRecall(searchResult.data ?? []) : searchResult.data ?? []
     let results = hits
     // Keep the first two direct hits. Only expand an unfiltered search across
     // shared significant tags, and ignore the expansion if its lookup fails.
-    if (count >= 3 && hits.length >= 2 && !category && !filterTable && !filterTags && !filterAfter && !filterBefore) {
+    if (!auto && count >= 3 && hits.length >= 2 && !category && !filterTable && !filterTags && !filterAfter && !filterBefore) {
       try {
         const anchors = hits.slice(0, 3).filter((row: { source: string }) => row.source === 'memory')
         const tags = [...new Set<string>(anchors.flatMap((row: { tags?: string[] }) => relationTags(row.tags)))].slice(0, 16)

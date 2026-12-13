@@ -1,18 +1,16 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { embedMemoryTexts, memoryTextHash } from '../_shared/memoryEmbedding.ts'
 
 // 会话摘要生成器（cron 每天凌晨调，也可手动 POST 触发回填）。
 // 扫最近 N 天（默认 3，today 除外——当天还没聊完）：每个「当日消息 ≥ 6 条
 // 且还没有摘要行」的会话，把当天对话喂给便宜 LLM 写 2-4 句摘要，
-// BGE-M3 嵌入后写入 session_digests。混合检索的 session_digest 源随即可命中。
-// 摘要 + 嵌入任一失败则整行不写，下一次 cron 自然重试。
+// 正文先写入 session_digests，向量单独补齐。
 //
 // body 可选参数：{ days?: number }（1-30，手动回填历史用）。
 
-const SF_EMBED_URL = 'https://api.siliconflow.cn/v1/embeddings'
 const SF_CHAT_URL = 'https://api.siliconflow.cn/v1/chat/completions'
 const OR_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions'
-const EMBED_MODEL = 'BAAI/bge-m3'
 // 摘要模型链：优先沿用「自动记忆提取」的同一配置（user_settings.
 // memory_extract_model，走服务端 OPENROUTER_API_KEY）；OpenRouter 不可用 /
 // 没配 key / 没配提取模型时降级到硅基流动。嵌入始终走 SiliconFlow BGE-M3
@@ -156,30 +154,16 @@ const summarize = async (
     const text = await callChatApi(OR_CHAT_URL, OPENROUTER_API_KEY, extractModel, transcript, dateStr)
     if (text) return { text, model: extractModel }
   }
+  if (!SILICONFLOW_API_KEY) return null
   const text = await callChatApi(SF_CHAT_URL, SILICONFLOW_API_KEY, SF_FALLBACK_MODEL, transcript, dateStr)
   return text ? { text, model: SF_FALLBACK_MODEL } : null
-}
-
-const embed = async (input: string): Promise<number[] | null> => {
-  const r = await fetch(SF_EMBED_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${SILICONFLOW_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ model: EMBED_MODEL, input }),
-  })
-  if (!r.ok) return null
-  const data = await r.json()
-  const v = data?.data?.[0]?.embedding
-  return Array.isArray(v) ? v : null
 }
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') {
     return jsonResponse({ error: 'method not allowed' }, 405)
   }
-  if (!SILICONFLOW_API_KEY || !SUPABASE_URL || !SERVICE_ROLE_KEY) {
+  if ((!SILICONFLOW_API_KEY && !OPENROUTER_API_KEY) || !SUPABASE_URL || !SERVICE_ROLE_KEY) {
     return jsonResponse({ error: 'env vars not configured' }, 500)
   }
   let days = 3
@@ -251,17 +235,11 @@ Deno.serve(async (req: Request) => {
           results.push({ date: dateStr, session_id: sessionId, ok: false, reason: 'llm failed' })
           continue
         }
-        const vector = await embed(summary.text)
-        if (!vector) {
-          results.push({ date: dateStr, session_id: sessionId, ok: false, reason: 'embed failed' })
-          continue
-        }
-        const { error: insErr } = await supa.from('session_digests').insert({
+        const { error: insErr } = await supa.from('session_digests').upsert({
           session_id: sessionId,
           digest_date: dateStr,
           content: summary.text,
-          embedding: vector,
-        })
+        }, { onConflict: 'session_id,digest_date', ignoreDuplicates: true })
         results.push({
           date: dateStr,
           session_id: sessionId,
@@ -271,7 +249,28 @@ Deno.serve(async (req: Request) => {
         })
       }
     }
-    return jsonResponse({ ok: true, processed, results })
+    // Retry old and new missing vectors without resummarizing their texts.
+    const { data: pending, error: readError } = await supa.from('session_digests')
+      .select('id,content').is('embedding', null).order('digest_date').limit(20)
+    let embeddingError = readError?.message
+    let embedded = 0
+    if (pending?.length && !SILICONFLOW_API_KEY) embeddingError = 'embedding API key unavailable'
+    if (pending?.length && SILICONFLOW_API_KEY) {
+      try {
+        const vectors = await embedMemoryTexts(pending.map((row) => row.content), SILICONFLOW_API_KEY)
+        const saved = await Promise.all(pending.map(async ({ id, content }, index) => supa.rpc(
+          'save_memory_embedding_if_current', {
+            target_table: 'session_digests', target_id: id,
+            source_hash: await memoryTextHash(content), new_embedding: vectors[index],
+          },
+        )))
+        embedded = saved.filter(({ data, error }) => data === true && !error).length
+        if (saved.some(({ error }) => error)) embeddingError = 'some digest vectors could not be saved'
+      } catch {
+        embeddingError = 'embedding service unavailable; saved digests will retry'
+      }
+    }
+    return jsonResponse({ ok: true, processed, embedded, embeddingError, results })
   } catch (err) {
     return jsonResponse({ error: String(err), results }, 500)
   }

@@ -97,7 +97,6 @@ import { fetchOpenRouter } from './api/openrouter'
 import { convertOpenAiRequestToAnthropic } from './api/anthropic'
 import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from './storage/apiProvider'
 import { syncImageCaptionsFromCloud } from './storage/imageCaptions'
-import { releaseInjectedRecalls } from './storage/memoryRecall'
 import {
   setRemoteStickerCache,
   getRemotePacks,
@@ -1297,9 +1296,7 @@ const App = () => {
             chatModel: effectiveModel,
             chatProvider: getActiveProvider(),
             force: true,
-            // 手动压缩同样先挖矿再折叠 + 解除召回注入封印。
             onCursorAdvance: (folded) => {
-              releaseInjectedRecalls()
               mineFoldedMessagesForMemoryRef.current(folded)
             },
           },

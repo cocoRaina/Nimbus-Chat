@@ -1,8 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { embedMemoryTexts } from '../_shared/memoryEmbedding.ts'
 
-const SF_URL = 'https://api.siliconflow.cn/v1/embeddings'
-const MODEL = 'BAAI/bge-m3'
 const SILICONFLOW_API_KEY = Deno.env.get('SILICONFLOW_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
@@ -67,23 +66,7 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const embedRes = await fetch(SF_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${SILICONFLOW_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: MODEL, input: query }),
-    })
-    if (!embedRes.ok) {
-      const text = await embedRes.text()
-      return jsonResponse({ error: `SiliconFlow ${embedRes.status}: ${text}` }, 502)
-    }
-    const embedData = await embedRes.json()
-    const queryEmbedding = embedData?.data?.[0]?.embedding
-    if (!Array.isArray(queryEmbedding)) {
-      return jsonResponse({ error: 'unexpected embedding response' }, 502)
-    }
+    const [queryEmbedding] = await embedMemoryTexts([query], SILICONFLOW_API_KEY)
 
     const { data, error } = await supabase.rpc('search_letters', {
       query_embedding: queryEmbedding,

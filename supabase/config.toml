@@ -1,6 +1,6 @@
 # Read by `supabase functions deploy` in CI (.github/workflows/deploy-functions.yml).
-# auto_embed is invoked by a pg_net DB trigger (INSERT → embed) that sends no
-# JWT, so verify_jwt=false is required to avoid 401ing the trigger.
+# auto_embed checks either a private webhook header (pg_net) or a signed-in
+# user session (manual batch) in its handler.
 [functions.auto_embed]
 verify_jwt = false
 
