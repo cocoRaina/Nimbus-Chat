@@ -2129,7 +2129,7 @@ const ChatPage = ({
                     return (
                       <div className={`ctx-meter ctx-meter--${level}`}>
                         <div className="ctx-meter__labels">
-                          <span>上下文容量</span>
+                          <span>自动压缩进度</span>
                           <span className="ctx-meter__nums">
                             {current > 0 ? `${fmt(current)} / ${fmt(trigger)}` : '发一条消息后显示'}
                           </span>

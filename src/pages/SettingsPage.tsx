@@ -1422,7 +1422,7 @@ const SettingsPage = ({
             />
             {errors.compressionRatio ? <span className="field-error">{errors.compressionRatio}</span> : null}
             <span className="settings-hint">
-              超此比例开始压缩。带工具的模型（Claude/GPT）有效上限 0.35，设更高也按 0.35 触发。
+              达到该比例时自动压缩。Gemini 最多按 12%（12 万 token），其他支持工具的模型最多按 35%。
             </span>
 
             <label htmlFor="compressionKeepRecent">保留最近消息数 (4 - 200)</label>

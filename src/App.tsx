@@ -1,7 +1,6 @@
 import { createForegroundGate } from './navigation/foregroundGate'
 import { useReplyBatch } from './chat/useReplyBatch'
 import { useChatComposer } from './chat/useChatComposer'
-import { isToolCapableModel } from './chat/chatRequest'
 import { useChatSend } from './chat/useChatSend'
 import { createClientId, mergeMessages, sortMessages } from './chat/messageState'
 import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -109,7 +108,7 @@ import { refreshEnvSnapshot } from './storage/envState'
 import { requestBluetoothName } from './plugins/EnvState'
 import { syncStatusBarToColor } from './storage/statusBar'
 import { App as CapacitorApp } from '@capacitor/app'
-import { compressIfNeeded, clearCompressionCache, estimateModelContextLimit } from './storage/conversationCompression'
+import { compressIfNeeded, clearCompressionCache, getCompressionTriggerTokens } from './storage/conversationCompression'
 
 const MEMORY_EXTRACT_RECENT_MESSAGES = 24
 const AUTO_EXTRACT_USER_TURN_INTERVAL = 12
@@ -1290,6 +1289,7 @@ const App = () => {
           {
             enabled: settings.compressionEnabled,
             triggerRatio: settings.compressionTriggerRatio,
+            apiFormat: getProviderConfig().format,
             keepRecentMessages: settings.compressionKeepRecentMessages,
             summarizerModel: settings.summarizerModel,
             summarizerProvider: settings.summarizerProvider,
@@ -1719,12 +1719,10 @@ const App = () => {
                 onClearCompression={handleClearCompression}
                 getContextUsage={(sessionId: string) => {
                   const model = resolveSessionModel(sessionId)
-                  const toolsOn = isToolCapableModel(model) && Boolean(supabase)
-                  const ratio = toolsOn
-                    ? Math.min(activeSettings.compressionTriggerRatio, 0.35)
-                    : activeSettings.compressionTriggerRatio
-                  const trigger = Math.floor(
-                    estimateModelContextLimit(model) * Math.max(0.1, Math.min(0.95, ratio)),
+                  const trigger = getCompressionTriggerTokens(
+                    model,
+                    activeSettings.compressionTriggerRatio,
+                    getProviderConfig().format,
                   )
                   return { current: ctxTokensBySession[sessionId] ?? 0, trigger }
                 }}

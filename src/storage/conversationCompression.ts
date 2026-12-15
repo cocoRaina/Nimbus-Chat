@@ -1,10 +1,13 @@
 import { formatChatFiles } from '../chat/chatFiles'
+import { isToolCapableModel } from '../chat/chatRequest'
+import type { ApiFormat } from './apiProvider'
 import type { ChatMessage } from '../types'
 import { fetchOpenRouter } from '../api/openrouter'
 import { supabase } from '../supabase/client'
 
 const DEFAULT_SUMMARIZER_MODEL = 'deepseek/deepseek-chat-v3.1'
 const DEFAULT_CONTEXT_LIMIT = 128_000
+const GEMINI_CONTEXT_LIMIT = 1_000_000
 const MIN_KEEP_RECENT = 4
 const MIN_EXTRA_OLD_FOR_COMPRESSION = 4
 const MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE = 8
@@ -79,17 +82,26 @@ const MODEL_CONTEXT_LIMITS: Array<[RegExp, number]> = [
   [/gpt-5|gpt-4\.1|gpt-4o/i, 128_000],
   [/claude.*(4\.[6-9]|opus|sonnet|haiku)/i, 200_000],
   [/claude/i, 200_000],
-  [/gemini.*2\.5/i, 1_000_000],
-  [/gemini/i, 1_000_000],
   [/grok/i, 128_000],
   [/deepseek/i, 128_000],
 ]
 
-export const estimateModelContextLimit = (modelId: string): number => {
+const estimateModelContextLimit = (modelId: string): number => {
   for (const [pattern, limit] of MODEL_CONTEXT_LIMITS) {
     if (pattern.test(modelId)) return limit
   }
   return DEFAULT_CONTEXT_LIMIT
+}
+
+export const getCompressionTriggerTokens = (
+  model: string,
+  triggerRatio: number,
+  format: ApiFormat,
+): number => {
+  const isGemini = format === 'gemini' || /gemini/i.test(model)
+  const contextLimit = isGemini ? GEMINI_CONTEXT_LIMIT : estimateModelContextLimit(model)
+  const maxRatio = isGemini ? 0.12 : isToolCapableModel(model) ? 0.35 : 0.95
+  return Math.floor(contextLimit * Math.max(0.1, Math.min(maxRatio, triggerRatio)))
 }
 
 type CompressionCacheRow = {
@@ -356,6 +368,7 @@ const summarizeMessages = async (
 export type CompressionSettings = {
   enabled: boolean
   triggerRatio: number
+  apiFormat: ApiFormat
   keepRecentMessages: number
   summarizerModel: string | null
   summarizerProvider: 'openrouter' | 'msuicode'
@@ -451,8 +464,7 @@ export const compressIfNeeded = async (
   // system+摘要+锚定窗口，没有时才是全史。以前一律对全史估——长会话
   // （上千条）估算永远爆表，triggerRatio 旋钮完全失真。因此这里只定
   // 触发线，估算推迟到查完 compression_cache、知道会发什么之后再做。
-  const contextLimit = estimateModelContextLimit(model)
-  const triggerTokens = Math.floor(contextLimit * Math.max(0.1, Math.min(0.95, settings.triggerRatio)))
+  const triggerTokens = getCompressionTriggerTokens(model, settings.triggerRatio, settings.apiFormat)
   // Prefer the real server prompt size (counts tool schemas + injections the
   // estimate can't see); fall back to the client estimate when we have no
   // server reading yet (first turn of a session). Whichever crosses the
