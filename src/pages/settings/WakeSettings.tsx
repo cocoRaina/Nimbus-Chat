@@ -4,13 +4,22 @@ import {
   saveAutonomousWakeConfig,
   DEFAULT_WAKE_CONFIG,
   type AutonomousWakeConfig,
-  type WakeProvider,
+  type WakeFormat,
 } from '../../storage/autonomousWake'
 
-export default function WakeSettings({ className, title }: { className: string; title?: string }) {
+export default function WakeSettings({
+  className,
+  title,
+  modelIds,
+}: {
+  className: string
+  title?: string
+  modelIds: string[]
+}) {
   const [wakeConfig, setWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
   const [draftWakeConfig, setDraftWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
   const [wakeStatus, setWakeStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
+  const [loaded, setLoaded] = useState(false)
   const [wakeError, setWakeError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -21,10 +30,13 @@ export default function WakeSettings({ className, title }: { className: string; 
         if (cancelled) return
         setWakeConfig(cfg)
         setDraftWakeConfig(cfg)
+        setLoaded(true)
         setWakeStatus('saved')
       })
       .catch(() => {
-        if (!cancelled) setWakeStatus('error')
+        if (cancelled) return
+        setWakeError('读取自主唤醒设置失败，请刷新后重试')
+        setWakeStatus('error')
       })
     return () => {
       cancelled = true
@@ -34,7 +46,9 @@ export default function WakeSettings({ className, title }: { className: string; 
   const hasUnsavedWake =
     draftWakeConfig.enabled !== wakeConfig.enabled ||
     draftWakeConfig.wakeProvider !== wakeConfig.wakeProvider ||
-    draftWakeConfig.maxWakesPerDay !== wakeConfig.maxWakesPerDay
+    draftWakeConfig.maxWakesPerDay !== wakeConfig.maxWakesPerDay ||
+    draftWakeConfig.wakeModel !== wakeConfig.wakeModel ||
+    draftWakeConfig.wakeFormat !== wakeConfig.wakeFormat
 
   const handleSaveWake = useCallback(async () => {
     setWakeStatus('saving')
@@ -80,7 +94,11 @@ export default function WakeSettings({ className, title }: { className: string; 
                 aria-checked={draftWakeConfig.wakeProvider === 'openrouter'}
                 className={draftWakeConfig.wakeProvider === 'openrouter' ? 'primary' : 'ghost'}
                 onClick={() =>
-                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'openrouter' as WakeProvider }))
+                  setDraftWakeConfig((c) => ({
+                    ...c,
+                    wakeProvider: 'openrouter',
+                    wakeFormat: c.wakeFormat === 'gemini' ? 'auto' : c.wakeFormat,
+                  }))
                 }
               >
                 OpenRouter
@@ -91,15 +109,43 @@ export default function WakeSettings({ className, title }: { className: string; 
                 aria-checked={draftWakeConfig.wakeProvider === 'relay'}
                 className={draftWakeConfig.wakeProvider === 'relay' ? 'primary' : 'ghost'}
                 onClick={() =>
-                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'relay' as WakeProvider }))
+                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'relay' }))
                 }
               >
                 中转（聊天用的站）
               </button>
             </div>
             <span className="settings-hint">
-              选「中转」需先在 Supabase 存 <code>RELAY_BASE_URL</code> + <code>RELAY_API_KEY</code>（服务端任务读不到手机设置）。打不通自动回退 OpenRouter。
+              中转地址和密钥使用服务端配置。
             </span>
+
+            <label htmlFor="wakeModel">唤醒模型</label>
+            <input
+              id="wakeModel"
+              list="wakeModels"
+              maxLength={200}
+              placeholder="留空时跟随默认聊天模型"
+              value={draftWakeConfig.wakeModel}
+              onChange={(event) => setDraftWakeConfig((c) => ({ ...c, wakeModel: event.target.value }))}
+            />
+            <datalist id="wakeModels">
+              {modelIds.map((id) => <option key={id} value={id} />)}
+            </datalist>
+
+            <label htmlFor="wakeFormat">唤醒 API 格式</label>
+            <select
+              id="wakeFormat"
+              value={draftWakeConfig.wakeFormat}
+              onChange={(event) => setDraftWakeConfig((c) => ({
+                ...c, wakeFormat: event.target.value as WakeFormat,
+              }))}
+            >
+              <option value="auto">自动（Claude 原生，其余用 OpenAI 兼容）</option>
+              <option value="anthropic">Claude 原生</option>
+              <option value="openai">OpenAI 兼容</option>
+              {draftWakeConfig.wakeProvider === 'relay' && <option value="gemini">Gemini 原生</option>}
+            </select>
+            {wakeConfig.lastNote && <span className="settings-hint">上次唤醒 · {wakeConfig.lastNote}</span>}
 
             <label htmlFor="wakeMaxPerDay">每天最多唤醒次数 (1 - 12)</label>
             <input
@@ -126,7 +172,7 @@ export default function WakeSettings({ className, title }: { className: string; 
                 type="button"
                 className="primary"
                 onClick={() => void handleSaveWake()}
-                disabled={!hasUnsavedWake || wakeStatus === 'saving'}
+                disabled={!loaded || !hasUnsavedWake || wakeStatus === 'saving'}
               >
                 {wakeStatus === 'saving' ? '保存中…' : '保存'}
               </button>

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { createWakeModelClient, resolveWakeRoute } from './modelClient.mjs'
 
 // 沈暮的「自主唤醒」（Agent 版）：独立于聊天的后台自由时间。
 // cron 每 ~10min POST 一次，先过四道闸——① 总开关 enabled；② 今天醒够 N 次没；
@@ -9,13 +10,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 // 自决 写随笔 / 发朋友圈 / 主动给她发消息 / 什么都不做，最后调 finish 交出「此刻心情」+
 // 「下次几小时后醒」。产出写 essays/assistant_posts/daily_moods，主动消息进 proactive_queue。
 //
-// ⚠️ 走 A 社原生 /v1/messages（跟聊天同一条路，用 Anthropic 工具 tool_use），不再走
-// OpenAI /chat/completions——treegpt 这类中转的便宜档（Claude-hyper）在 OpenAI 那扇门里
-// 翻译工具调用会翻车（只吐短文本、不吐 tool_calls），但 Anthropic 原生门是好的（聊天就靠它
-// 调 search_memory 等工具）。选站看 autonomous_state.wake_provider：
-//   relay → {RELAY_BASE_URL}/messages + x-api-key（聊天用的 treegpt）
-//   openrouter → openrouter.ai/api/v1/messages + Bearer
-// 【无跨站兜底】：选谁就打谁，打不通这轮就空过（下一 tick 再来）。
+// 模型与 API 格式来自 autonomous_state，服务端按所选站点读取密钥。
 //
 // 手动测试：POST {"force": true} 跳过全部闸、立即跑一轮。
 
@@ -23,7 +18,7 @@ const TAVILY_URL = 'https://api.tavily.com/search'
 const OPENROUTER_API_KEY = Deno.env.get('OPENROUTER_API_KEY') ?? ''
 const TAVILY_API_KEY = Deno.env.get('TAVILY_API_KEY') ?? ''
 // 中转（treegpt 等）凭证——cron 没有客户端在场、读不到手机 localStorage，故单独存密钥。
-// RELAY_BASE_URL 例：https://api.treegpt.cc/v1（会自动补 /messages）。
+// RELAY_BASE_URL 可以是中转站根地址，API 路径由协议决定。
 const RELAY_BASE_URL = Deno.env.get('RELAY_BASE_URL') ?? ''
 const RELAY_API_KEY = Deno.env.get('RELAY_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -68,32 +63,7 @@ const scheduleFrom = (hours: number, now: Date): Date => {
   return beijingHour(t) < QUIET_END_H ? defaultMorning(t) : t
 }
 
-const trimSlash = (s: string) => s.replace(/\/+$/, '')
-
-// OpenRouter 原生 /messages 认 anthropic/<model> 这种 slug；裸 slug 归一：claude-opus-4-6 → anthropic/claude-opus-4.6
-const orModel = (m: string | null): string => {
-  const s = (m ?? '').trim()
-  if (!s) return 'anthropic/claude-opus-4.6'
-  if (s.includes('/')) return s
-  const dotted = s.replace(/^(claude-(?:opus|sonnet|haiku)-\d+)-(\d+)$/i, '$1.$2')
-  return `anthropic/${dotted}`
-}
-// 中转 /v1/messages 走它模型广场里的裸 id，跟聊天发的一模一样。
-const relayModel = (m: string | null): string => {
-  const s = (m ?? '').trim()
-  return s || 'claude-opus-4-6'
-}
-
-// 一条上游路由：打哪个 /messages、用哪个 key、发哪个模型名、什么认证头。
-type Route = {
-  url: string
-  key: string
-  model: string
-  authStyle: 'bearer' | 'x-api-key'
-  label: 'relay' | 'openrouter'
-}
-
-type AnthropicBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown }
+type WakeBlock = { type: string; text?: string; id?: string; name?: string; input?: unknown }
 
 const trunc = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s)
 const fmtDate = (iso?: string | null): string => {
@@ -103,76 +73,7 @@ const fmtDate = (iso?: string | null): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// A 社原生 /v1/messages 单发。tools 传 null = 不带工具（收尾问心情）。
-// 返回助手回复的 content 块数组（含 text / tool_use），失败返回 null。
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-// 中转(treegpt)会【偶发把请求"没接住"】——连接被丢/5xx/429 瞬时错误。实测就是
-// 它探索到一半那一轮被丢、循环当场断掉、随笔没写成(trace 里的 "上游没接住")。
-// 所以单次失败别当真：重试至多 3 次、短退避(1s/2s)。抽风一般 fail-fast，重试很快，
-// 不会把 Edge 墙钟拖爆。4xx(除 429)是请求本身的问题，重试没用，直接放弃。
-const callAnthropic = async (
-  route: Route,
-  system: string,
-  messages: Array<Record<string, unknown>>,
-  tools: unknown[] | null,
-  maxTokens: number,
-  // 可选：强制它调某个工具（收尾时逼它调 finish 交心情，比"求它自觉调"稳）。
-  toolChoice?: Record<string, unknown>,
-): Promise<AnthropicBlock[] | null> => {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  }
-  if (route.authStyle === 'bearer') headers['Authorization'] = `Bearer ${route.key}`
-  else headers['x-api-key'] = route.key
-  const body: Record<string, unknown> = {
-    model: route.model,
-    system,
-    messages,
-    max_tokens: maxTokens,
-    temperature: 0.8,
-  }
-  if (tools) {
-    body.tools = tools
-    body.tool_choice = toolChoice ?? { type: 'auto' }
-  }
-  const payload = JSON.stringify(body)
-
-  const ATTEMPTS = 3
-  for (let a = 0; a < ATTEMPTS; a++) {
-    const last = a === ATTEMPTS - 1
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS)
-    try {
-      const r = await fetch(route.url, { method: 'POST', headers, body: payload, signal: ac.signal })
-      if (!r.ok) {
-        console.warn(`[wake] ${route.label} 失败 ${r.status} (试${a + 1}/${ATTEMPTS}) ${(await r.text().catch(() => '')).slice(0, 200)}`)
-        // 5xx/429 = 上游瞬时抽风，值得重试；其余 4xx 是请求本身的问题，重试无用。
-        if (!last && (r.status >= 500 || r.status === 429)) { await sleep(1000 * (a + 1)); continue }
-        return null
-      }
-      const data = await r.json()
-      const content = data?.content
-      if (Array.isArray(content)) return content as AnthropicBlock[]
-      // 200 但 content 不是数组（异常/空回）——也当抽风重试一次。
-      if (!last) { await sleep(1000 * (a + 1)); continue }
-      return null
-    } catch (e) {
-      // 区分两种失败：①我们自己的超时 abort（说明这次是慢，不是丢）——别重试，
-      // 再等一次又是 130s、白烧墙钟预算；②连接被丢/瞬时网络错（fail-fast）——值得重试。
-      const wasTimeout = ac.signal.aborted
-      console.warn(`[wake] ${route.label} 异常 (试${a + 1}/${ATTEMPTS}${wasTimeout ? ' 超时' : ''}) ${String(e).slice(0, 160)}`)
-      if (!last && !wasTimeout) { await sleep(1000 * (a + 1)); continue }
-      return null
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  return null
-}
-
-const textOf = (blocks: AnthropicBlock[] | null): string =>
+const textOf = (blocks: WakeBlock[] | null): string =>
   (blocks ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
 
 const tavily = async (query: string): Promise<string | null> => {
@@ -277,29 +178,16 @@ Deno.serve(async (req: Request) => {
   const userId = settings?.user_id as string | undefined
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
-  // ---- 选站（无跨站兜底）：relay 且密钥齐 → 走中转 /messages；否则 OpenRouter /messages ----
-  const relayConfigured = Boolean(RELAY_BASE_URL && RELAY_API_KEY)
-  const wantRelay = state?.wake_provider === 'relay'
-  let route: Route
-  if (wantRelay && relayConfigured) {
-    route = {
-      url: `${trimSlash(RELAY_BASE_URL)}/messages`,
-      key: RELAY_API_KEY,
-      model: relayModel(settings?.default_model ?? null),
-      authStyle: 'x-api-key',
-      label: 'relay',
-    }
-  } else {
-    if (wantRelay && !relayConfigured) console.warn('[wake] wake_provider=relay 但未配 RELAY_* 密钥，本轮用 OpenRouter')
-    route = {
-      url: 'https://openrouter.ai/api/v1/messages',
-      key: OPENROUTER_API_KEY,
-      model: orModel(settings?.default_model ?? null),
-      authStyle: 'bearer',
-      label: 'openrouter',
-    }
-  }
-  if (route.authStyle === 'bearer' && !OPENROUTER_API_KEY) return json({ error: 'openrouter key missing' }, 500)
+  const route = resolveWakeRoute({
+    provider: state?.wake_provider,
+    format: state?.wake_format,
+    wakeModel: state?.wake_model,
+    defaultModel: settings?.default_model,
+    relayBase: RELAY_BASE_URL,
+    relayKey: RELAY_API_KEY,
+    openRouterKey: OPENROUTER_API_KEY,
+  })
+  const modelClient = createWakeModelClient(route, REQUEST_TIMEOUT_MS)
   const model = route.model
 
   const { data: moodRow } = await supa.from('mood_state').select('tan,chen,chi,nian,tone').limit(1).maybeSingle()
@@ -479,36 +367,43 @@ Deno.serve(async (req: Request) => {
 
   const trace: string[] = [] // 逐轮诊断：每轮模型吐了啥（text / tool_use:名字），排查"到底调没调 write_essay"
   for (let i = 0; i < MAX_TOOL_ITERS && !finished; i++) {
-    const content = await callAnthropic(route, sys, messages, tools, 1500)
-    if (!content) { trace.push(`i${i}:NULL(上游没接住)`); break }
+    const turn = await modelClient.call(sys, messages, tools, 1500)
+    if (!turn) { trace.push(`i${i}:${modelClient.error}`); break }
+    const content: WakeBlock[] = turn.content
     // 把助手这轮的完整 content（text + tool_use）原样回填历史
-    messages.push({ role: 'assistant', content })
+    messages.push({ role: 'assistant', content, replay: turn.replay })
     trace.push(`i${i}:` + (content.map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'empty'))
     const toolUses = content.filter((b) => b.type === 'tool_use')
     if (toolUses.length === 0) break
     const toolResults = [] as Array<Record<string, unknown>>
     for (const tu of toolUses) {
+      if (tu.input === null || !tools.some((tool) => tool.name === tu.name)) {
+        toolResults.push({ type: 'tool_result', tool_use_id: tu.id, name: tu.name, content: '工具名称或参数无效' })
+        continue
+      }
       const args = (tu.input && typeof tu.input === 'object') ? tu.input as Record<string, unknown> : {}
       const result = await execTool(String(tu.name ?? ''), args)
-      toolResults.push({ type: 'tool_result', tool_use_id: tu.id, content: result })
+      toolResults.push({ type: 'tool_result', tool_use_id: tu.id, name: tu.name, content: result })
     }
     messages.push({ role: 'user', content: toolResults })
   }
 
   // 缺少结束工具时补上碎碎念和下次时间。
-  if (!finished) {
+  if (!finished && !modelClient.error) {
     messages.push({
       role: 'user',
-      content: '用 finish 留一句刚冒出来的念头，再决定过几小时醒来（1–8）。一句随口的话就好。如果还有一个真想留到下次的念头，也可以一并记下。',
+      content: '用 finish 留一句刚冒出来的念头，再决定过几小时醒来（1–8）。一句随口的话就好。如果无法调用工具，直接给出含 mood 和 next_wake_hours 字段的 JSON。',
     })
-    const content = await callAnthropic(route, sys, messages, tools, 400, { type: 'tool', name: 'finish' })
-    trace.push('forced-finish:' + ((content ?? []).map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'NULL'))
-    const tu = (content ?? []).find((b) => b.type === 'tool_use' && b.name === 'finish')
+    const finishTools = tools.filter((tool) => tool.name === 'finish')
+    const turn = await modelClient.call(sys, messages, finishTools, 400)
+    const content: WakeBlock[] | null = turn?.content ?? null
+    trace.push('finish-request:' + ((content ?? []).map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'NULL'))
+    const tu = (content ?? []).find((b) => b.type === 'tool_use' && b.name === 'finish' && b.input !== null)
     if (tu) {
       const input = (tu.input && typeof tu.input === 'object') ? tu.input as Record<string, unknown> : {}
       await execTool('finish', input)
     } else {
-      // 极少数强制也没吐 tool_use：退回从文本里捞个 JSON，能捞到算赚。
+      // 兼容只返回 JSON 文本的模型。
       const d = content ? parseJsonLoose(textOf(content)) : null
       if (d && typeof d.mood === 'string' && d.mood.trim()) {
         mood = d.mood.trim().slice(0, 120)
@@ -526,7 +421,7 @@ Deno.serve(async (req: Request) => {
   const nextWake = wakeFailed ? scheduleFrom(1, now) :
     tomorrowMorning(now, preferredMorning) ?? scheduleFrom(nextHours, now)
   const lastNote = wakeFailed
-    ? '中转没接住·约 1h 后重试'
+    ? (modelClient.error || '模型没有完成唤醒') + '，约 1 小时后重试'
     : `${wroteEssay ? `写《${wroteEssay}》` : ''}${postedMoment ? ' 发圈' : ''}${messagedHer ? ' 发消息给她' : ''}${!wroteEssay && !postedMoment && !messagedHer ? '安静待着' : ''}`.trim()
 
   await patchState({

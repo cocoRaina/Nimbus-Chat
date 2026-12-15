@@ -1588,7 +1588,7 @@ const SettingsPage = ({
           </div>
       </section>
       ) : null}
-      {sections.includes('wake') && <WakeSettings className={sectionClass} title={category ? titles.wake : undefined} />}
+      {sections.includes('wake') && <WakeSettings className={sectionClass} title={category ? titles.wake : undefined} modelIds={draftEnabledModels} />}
       {sections.includes('persona') ? (
       <section className={sectionClass + ' settings-persona-section'}>
           {category && <h2>{titles.persona}</h2>}

@@ -41,77 +41,12 @@ const scheduleFrom = (hours, now) => {
   return beijingHour(t) < QUIET_END_H ? defaultMorning(t) : t
 }
 
-const trimSlash = (s) => s.replace(/\/+$/, '')
-
-const orModel = (m) => {
-  const s = (m ?? '').trim()
-  if (!s) return 'anthropic/claude-opus-4.6'
-  if (s.includes('/')) return s
-  const dotted = s.replace(/^(claude-(?:opus|sonnet|haiku)-\d+)-(\d+)$/i, '$1.$2')
-  return `anthropic/${dotted}`
-}
-const relayModel = (m) => {
-  const s = (m ?? '').trim()
-  return s || 'claude-opus-4-6'
-}
-
 const trunc = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s)
 const fmtDate = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-const callAnthropic = async (route, system, messages, tools, maxTokens, toolChoice) => {
-  const headers = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  }
-  if (route.authStyle === 'bearer') headers['Authorization'] = `Bearer ${route.key}`
-  else headers['x-api-key'] = route.key
-  const body = {
-    model: route.model,
-    system,
-    messages,
-    max_tokens: maxTokens,
-    temperature: 0.8,
-  }
-  if (tools) {
-    body.tools = tools
-    body.tool_choice = toolChoice ?? { type: 'auto' }
-  }
-  const payload = JSON.stringify(body)
-
-  const ATTEMPTS = 3
-  for (let a = 0; a < ATTEMPTS; a++) {
-    const last = a === ATTEMPTS - 1
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS)
-    try {
-      const r = await fetch(route.url, { method: 'POST', headers, body: payload, signal: ac.signal })
-      if (!r.ok) {
-        console.warn(`[wake] ${route.label} 失败 ${r.status} (试${a + 1}/${ATTEMPTS}) ${(await r.text().catch(() => '')).slice(0, 200)}`)
-        if (!last && (r.status >= 500 || r.status === 429)) { await sleep(1000 * (a + 1)); continue }
-        return null
-      }
-      const data = await r.json()
-      const content = data?.content
-      if (Array.isArray(content)) return content
-      if (!last) { await sleep(1000 * (a + 1)); continue }
-      return null
-    } catch (e) {
-      const wasTimeout = ac.signal.aborted
-      console.warn(`[wake] ${route.label} 异常 (试${a + 1}/${ATTEMPTS}${wasTimeout ? ' 超时' : ''}) ${String(e).slice(0, 160)}`)
-      if (!last && !wasTimeout) { await sleep(1000 * (a + 1)); continue }
-      return null
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  return null
 }
 
 const textOf = (blocks) =>
@@ -187,6 +122,7 @@ async function runWake({ force = false } = {}) {
     return { ran: false, error: 'env not configured' }
   }
 
+  const { createWakeModelClient, resolveWakeRoute } = await import('../supabase/functions/autonomous_wake/modelClient.mjs')
   const supa = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
   const now = new Date()
   const todayKey = beijingDate(now)
@@ -237,31 +173,16 @@ async function runWake({ force = false } = {}) {
   const userId = settings?.user_id
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
-  // ---- 选站 ----
-  const relayConfigured = Boolean(RELAY_BASE_URL && RELAY_API_KEY)
-  const wantRelay = state?.wake_provider === 'relay'
-  let route
-  if (wantRelay && relayConfigured) {
-    route = {
-      url: `${trimSlash(RELAY_BASE_URL)}/messages`,
-      key: RELAY_API_KEY,
-      model: relayModel(settings?.default_model ?? null),
-      authStyle: 'x-api-key',
-      label: 'relay',
-    }
-  } else {
-    if (wantRelay && !relayConfigured) console.warn('[wake] wake_provider=relay 但未配 RELAY_* 密钥，本轮用 OpenRouter')
-    route = {
-      url: 'https://openrouter.ai/api/v1/messages',
-      key: OPENROUTER_API_KEY,
-      model: orModel(settings?.default_model ?? null),
-      authStyle: 'bearer',
-      label: 'openrouter',
-    }
-  }
-  if (route.authStyle === 'bearer' && !OPENROUTER_API_KEY) {
-    await clearBusy(); return { ran: false, error: 'openrouter key missing' }
-  }
+  const route = resolveWakeRoute({
+    provider: state?.wake_provider,
+    format: state?.wake_format,
+    wakeModel: state?.wake_model,
+    defaultModel: settings?.default_model,
+    relayBase: RELAY_BASE_URL,
+    relayKey: RELAY_API_KEY,
+    openRouterKey: OPENROUTER_API_KEY,
+  })
+  const modelClient = createWakeModelClient(route, REQUEST_TIMEOUT_MS)
   const model = route.model
 
   const { data: moodRow } = await supa.from('mood_state').select('tan,chen,chi,nian,tone').limit(1).maybeSingle()
@@ -461,30 +382,37 @@ async function runWake({ force = false } = {}) {
 
   const trace = []
   for (let i = 0; i < MAX_TOOL_ITERS && !finished; i++) {
-    const content = await callAnthropic(route, sys, messages, tools, 1500)
-    if (!content) { trace.push(`i${i}:NULL(上游没接住)`); break }
-    messages.push({ role: 'assistant', content })
+    const turn = await modelClient.call(sys, messages, tools, 1500)
+    if (!turn) { trace.push(`i${i}:${modelClient.error}`); break }
+    const content = turn.content
+    messages.push({ role: 'assistant', content, replay: turn.replay })
     trace.push(`i${i}:` + (content.map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'empty'))
     const toolUses = content.filter((b) => b.type === 'tool_use')
     if (toolUses.length === 0) break
     const toolResults = []
     for (const tu of toolUses) {
+      if (tu.input === null || !tools.some((tool) => tool.name === tu.name)) {
+        toolResults.push({ type: 'tool_result', tool_use_id: tu.id, name: tu.name, content: '工具名称或参数无效' })
+        continue
+      }
       const args = (tu.input && typeof tu.input === 'object') ? tu.input : {}
       const result = await execTool(String(tu.name ?? ''), args)
-      toolResults.push({ type: 'tool_result', tool_use_id: tu.id, content: result })
+      toolResults.push({ type: 'tool_result', tool_use_id: tu.id, name: tu.name, content: result })
     }
     messages.push({ role: 'user', content: toolResults })
   }
 
   // ---- 兜底 finish ----
-  if (!finished) {
+  if (!finished && !modelClient.error) {
     messages.push({
       role: 'user',
-      content: '用 finish 留一句刚冒出来的念头，再决定过几小时醒来（1–8）。一句随口的话就好。如果还有一个真想留到下次的念头，也可以一并记下。',
+      content: '用 finish 留一句刚冒出来的念头，再决定过几小时醒来（1–8）。一句随口的话就好。如果无法调用工具，直接给出含 mood 和 next_wake_hours 字段的 JSON。',
     })
-    const content = await callAnthropic(route, sys, messages, tools, 400, { type: 'tool', name: 'finish' })
-    trace.push('forced-finish:' + ((content ?? []).map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'NULL'))
-    const tu = (content ?? []).find((b) => b.type === 'tool_use' && b.name === 'finish')
+    const finishTools = tools.filter((tool) => tool.name === 'finish')
+    const turn = await modelClient.call(sys, messages, finishTools, 400)
+    const content = turn?.content ?? null
+    trace.push('finish-request:' + ((content ?? []).map((b) => b.type === 'tool_use' ? `tool:${b.name}` : b.type).join(',') || 'NULL'))
+    const tu = (content ?? []).find((b) => b.type === 'tool_use' && b.name === 'finish' && b.input !== null)
     if (tu) {
       const input = (tu.input && typeof tu.input === 'object') ? tu.input : {}
       await execTool('finish', input)
@@ -505,7 +433,7 @@ async function runWake({ force = false } = {}) {
   const nextWake = wakeFailed ? scheduleFrom(1, now) :
     tomorrowMorning(now, preferredMorning) ?? scheduleFrom(nextHours, now)
   const lastNote = wakeFailed
-    ? '中转没接住·约 1h 后重试'
+    ? (modelClient.error || '模型没有完成唤醒') + '，约 1 小时后重试'
     : `${wroteEssay ? `写《${wroteEssay}》` : ''}${postedMoment ? ' 发圈' : ''}${messagedHer ? ' 发消息给她' : ''}${!wroteEssay && !postedMoment && !messagedHer ? '安静待着' : ''}`.trim()
 
   await patchState({

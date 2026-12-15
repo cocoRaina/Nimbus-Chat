@@ -1,25 +1,26 @@
 import { supabase } from '../supabase/client'
 
-// 自主唤醒的设置：单行状态表 autonomous_state（id=1，单租户、开放 RLS）。
-// 这里只碰「用户可调」的三个字段：
-//   enabled           —— 总开关
-//   wake_provider     —— 走哪个站：'openrouter' | 'relay'（relay=聊天用的中转，
-//                        服务端按 Supabase 密钥 RELAY_BASE_URL/RELAY_API_KEY 路由）
-//   max_wakes_per_day —— 每天最多醒几次（1–12）
-// 其余字段（next_wake_at / wakes_today / mood …）由 autonomous_wake 函数自己维护，
-// 客户端不动。
+import type { ApiFormat } from './apiProvider'
 
+// The client updates settings only. The scheduler owns status and counters.
 export type WakeProvider = 'openrouter' | 'relay'
+export type WakeFormat = 'auto' | ApiFormat
 
 export type AutonomousWakeConfig = {
   enabled: boolean
   wakeProvider: WakeProvider
+  wakeModel: string
+  wakeFormat: WakeFormat
+  lastNote: string
   maxWakesPerDay: number
 }
 
 export const DEFAULT_WAKE_CONFIG: AutonomousWakeConfig = {
   enabled: true,
   wakeProvider: 'openrouter',
+  wakeModel: '',
+  wakeFormat: 'auto',
+  lastNote: '',
   maxWakesPerDay: 6,
 }
 
@@ -34,31 +35,41 @@ export const fetchAutonomousWakeConfig = async (): Promise<AutonomousWakeConfig>
   if (!supabase) return DEFAULT_WAKE_CONFIG
   const { data, error } = await supabase
     .from('autonomous_state')
-    .select('enabled, wake_provider, max_wakes_per_day')
+    .select('enabled, wake_provider, wake_model, wake_format, max_wakes_per_day, last_note')
     .eq('id', 1)
     .maybeSingle()
-  if (error || !data) return DEFAULT_WAKE_CONFIG
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('找不到自主唤醒设置')
   return {
     enabled: data.enabled !== false,
     wakeProvider: data.wake_provider === 'relay' ? 'relay' : 'openrouter',
+    wakeModel: data.wake_model ?? '',
+    wakeFormat: ['anthropic', 'openai', 'gemini'].includes(data.wake_format) ? data.wake_format : 'auto',
+    lastNote: data.last_note ?? '',
     maxWakesPerDay: clampWakes(data.max_wakes_per_day),
   }
 }
 
-// 保存配置。只更新这三个字段，不碰状态字段。
 export const saveAutonomousWakeConfig = async (
   cfg: AutonomousWakeConfig,
 ): Promise<{ ok: boolean; error?: string }> => {
   if (!supabase) return { ok: false, error: '未连接 Supabase' }
-  const { error } = await supabase
+  if (cfg.wakeProvider === 'openrouter' && cfg.wakeFormat === 'gemini') {
+    return { ok: false, error: 'OpenRouter 请选自动或 OpenAI 兼容格式来调用 Gemini' }
+  }
+  const { data, error } = await supabase
     .from('autonomous_state')
     .update({
       enabled: cfg.enabled,
       wake_provider: cfg.wakeProvider,
+      wake_model: cfg.wakeModel.trim() || null,
+      wake_format: cfg.wakeFormat,
       max_wakes_per_day: clampWakes(cfg.maxWakesPerDay),
       updated_at: new Date().toISOString(),
     })
     .eq('id', 1)
-  if (error) return { ok: false, error: error.message }
+    .select('id')
+    .maybeSingle()
+  if (error || !data) return { ok: false, error: error?.message ?? '设置未保存，请检查账号权限' }
   return { ok: true }
 }
