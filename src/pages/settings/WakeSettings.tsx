@@ -90,15 +90,31 @@ export default function WakeSettings({
               </label>
             </div>
 
-            <label htmlFor="wakeModelMode">唤醒模型</label>
-            <select
-              id="wakeModelMode"
-              value={followChatModel ? 'chat' : 'fixed'}
-              onChange={(event) => setFollowChatModel(event.target.value === 'chat')}
-            >
-              <option value="chat">跟随聊天</option>
-              <option value="fixed">指定模型</option>
-            </select>
+            <fieldset className="wake-model-mode">
+              <legend>唤醒模型</legend>
+              <div className="wake-model-options">
+                <label>
+                  <input
+                    type="radio"
+                    name="wakeModelMode"
+                    value="chat"
+                    checked={followChatModel}
+                    onChange={() => setFollowChatModel(true)}
+                  />
+                  <span>跟随聊天</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="wakeModelMode"
+                    value="fixed"
+                    checked={!followChatModel}
+                    onChange={() => setFollowChatModel(false)}
+                  />
+                  <span>指定模型</span>
+                </label>
+              </div>
+            </fieldset>
             {followChatModel ? (
               <span className="settings-hint">下次唤醒会跟随聊天的模型、渠道和 API 格式。中转需要服务端配置对应的地址和密钥。</span>
             ) : (

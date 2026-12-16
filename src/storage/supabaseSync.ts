@@ -238,8 +238,8 @@ export const fetchRemoteMessages = async (userId: string): Promise<ChatMessage[]
     .from('messages')
     .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
     .eq('user_id', userId)
-    .order('client_created_at', { ascending: false })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(300)
   if (error) {
     throw error
@@ -261,17 +261,28 @@ export const fetchSessionMessageCounts = async (): Promise<Record<string, number
   return out
 }
 
+export type SessionHistoryCursor = Pick<ChatMessage, 'id' | 'createdAt'>
+
 export const fetchSessionRecentMessages = async (
   sessionId: string,
   limit = 20,
+  before: SessionHistoryCursor | null = null,
+  signal?: AbortSignal,
 ): Promise<ChatMessage[]> => {
   if (!supabase) return []
-  const { data } = await supabase
+  let query = supabase
     .from('messages')
     .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
     .eq('session_id', sessionId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit)
+  if (before) {
+    query = query.or(`created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id})`)
+  }
+  if (signal) query = query.abortSignal(signal)
+  const { data, error } = await query
+  if (error) throw error
   return ((data ?? []) as MessageRow[]).map(mapMessageRow)
 }
 

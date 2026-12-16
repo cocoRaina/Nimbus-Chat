@@ -25,6 +25,7 @@ import {
 import { chatFileAccept, chatFileMaxKb, fileByteLength, fileOnlyMessage, maxChatFiles, readChatFile } from '../chat/chatFiles'
 import { saveChatFile } from '../native/chatFileSave'
 import type { ChatFile, ChatMessage, ChatSession, MessageAttachment } from '../types'
+import type { SessionHistoryCursor } from '../storage/supabaseSync'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import VoiceBubble from '../components/VoiceBubble'
@@ -151,6 +152,7 @@ function ChatFileCard({ file }: { file: ChatFile }) {
 export type ChatPageProps = {
   session: ChatSession
   messages: ChatMessage[]
+  onLoadHistory?: (before: SessionHistoryCursor | null, signal: AbortSignal) => Promise<SessionHistoryCursor | null>
   onOpenDrawer: () => void
   onSendMessage: (
     text: string,
@@ -574,6 +576,7 @@ const TimeSeparator = memo(function TimeSeparator({ timestamp }: { timestamp: st
 const ChatPage = ({
   session,
   messages,
+  onLoadHistory,
   onOpenDrawer,
   onSendMessage,
   onDeleteMessage,
@@ -864,15 +867,55 @@ const ChatPage = ({
   // upward — without this, the new older messages would shove the scroll
   // position downward and the user's current view would jump.
   const scrollPreservationRef = useRef<number | null>(null)
-  const handleLoadEarlier = useCallback(() => {
+  const [historyLoading, setHistoryLoading] = useState(Boolean(onLoadHistory))
+  const [historyError, setHistoryError] = useState(false)
+  const [historyCursor, setHistoryCursor] = useState<SessionHistoryCursor | null>(null)
+  const historyRequest = useRef<AbortController | null>(null)
+
+  const loadHistory = useCallback(async (before: SessionHistoryCursor | null) => {
+    if (!onLoadHistory || historyRequest.current) return false
+    const request = new AbortController()
+    historyRequest.current = request
+    setHistoryError(false)
+    setHistoryLoading(true)
+    try {
+      const next = await onLoadHistory(before, request.signal)
+      if (request.signal.aborted) return false
+      setHistoryCursor(next)
+      return true
+    } catch (error) {
+      if (!request.signal.aborted) {
+        console.warn('加载会话消息失败', error)
+        setHistoryError(true)
+      }
+      return false
+    } finally {
+      if (historyRequest.current === request) {
+        historyRequest.current = null
+        setHistoryLoading(false)
+      }
+    }
+  }, [onLoadHistory])
+
+  useEffect(() => {
+    void loadHistory(null)
+    return () => {
+      historyRequest.current?.abort()
+      historyRequest.current = null
+    }
+  }, [loadHistory])
+
+  const handleLoadEarlier = useCallback(async () => {
+    if (hiddenCount === 0 || historyError) {
+      const loaded = await loadHistory(historyCursor)
+      if (!loaded || !historyCursor) return
+    }
     const container = messagesRef.current
     if (container) {
-      // Distance from bottom is invariant across the expansion: after the
-      // older batch renders we just set scrollTop = scrollHeight - dist.
       scrollPreservationRef.current = container.scrollHeight - container.scrollTop
     }
     setDisplayLimit((current) => current + PAGE_SIZE)
-  }, [])
+  }, [hiddenCount, historyCursor, historyError, loadHistory])
   useLayoutEffect(() => {
     if (scrollPreservationRef.current === null) return
     const container = messagesRef.current
@@ -2201,15 +2244,23 @@ const ChatPage = ({
           }
         }}
       >
-        {hiddenCount > 0 ? (
-          <button type="button" className="load-earlier" onClick={handleLoadEarlier}>
-            加载更早（剩余 {hiddenCount} 条）
+        {historyLoading ? (
+          <div className="load-earlier" role="status">正在加载聊天记录…</div>
+        ) : historyError || hiddenCount > 0 || historyCursor ? (
+          <button
+            type="button"
+            className="load-earlier"
+            onClick={() => void handleLoadEarlier()}
+          >
+            {historyError ? '聊天记录加载失败，点此重试' : '加载更早'}
           </button>
         ) : null}
         {displayedMessages.length === 0 ? (
-          <div className="empty-state">
-            <p>暂无消息，开始聊点什么吧。</p>
-          </div>
+          !historyLoading && !historyError && (
+            <div className="empty-state">
+              <p>暂无消息，开始聊点什么吧。</p>
+            </div>
+          )
         ) : (
           displayedMessages.map((message, index) => {
             const prev = index > 0 ? displayedMessages[index - 1] : null

@@ -6,7 +6,7 @@ import { createClientId, mergeMessages, sortMessages } from './chat/messageState
 import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import ChatPage from './pages/ChatPage'
+import ChatPage, { type ChatPageProps } from './pages/ChatPage'
 import { ChatStream } from './chat/ChatStream'
 import AuthPage from './pages/AuthPage'
 import SessionsDrawer from './components/SessionsDrawer'
@@ -52,6 +52,7 @@ import {
   fetchRemoteSessions,
   fetchSessionMessageCounts,
   fetchSessionRecentMessages,
+  type SessionHistoryCursor,
   renameRemoteSession,
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
@@ -616,6 +617,33 @@ const App = () => {
     setMessages(orderedMessages)
     setSnapshot({ sessions: orderedSessions, messages: orderedMessages })
   }, [])
+
+  const loadSessionHistory = useCallback(async (
+    sessionId: string,
+    before: SessionHistoryCursor | null,
+    signal: AbortSignal,
+  ) => {
+    if (!user?.id || !supabase) return null
+
+    const pageSize = 40
+    const revision = historyRevisionRef.current
+    let cursor = before
+    let hasMore = false
+    for (let page = 0; page < (before ? 8 : 1); page += 1) {
+      const rows = await fetchSessionRecentMessages(sessionId, pageSize + 1, cursor, signal)
+      if (signal.aborted) return null
+      if (revision !== historyRevisionRef.current) throw new Error('聊天记录已变化，请重试')
+
+      const batch = rows.slice(0, pageSize)
+      hasMore = rows.length > pageSize
+      cursor = batch.at(-1) ?? cursor
+      const current = messagesRef.current
+      const merged = mergeMessages(current, batch)
+      if (merged !== current) applySnapshot(sessionsRef.current, merged)
+      if (!hasMore || merged.length > current.length) break
+    }
+    return hasMore ? cursor : null
+  }, [applySnapshot, user?.id])
 
   const publishStreamingMessages = useCallback((nextMessages: ChatMessage[]) => {
     messagesRef.current = nextMessages
@@ -1738,6 +1766,7 @@ const App = () => {
                 onSelectReasoning={handleSessionReasoningOverrideChange}
                 onArchiveSession={handleSessionArchiveStateChange}
                 onActiveSessionChange={setActiveChatSessionId}
+                onLoadSessionHistory={loadSessionHistory}
                 onManualCompress={handleManualCompress}
                 onClearCompression={handleClearCompression}
                 getContextUsage={(sessionId: string) => {
@@ -1978,6 +2007,7 @@ const ChatRoute = ({
   onSelectReasoning,
   onArchiveSession,
   onActiveSessionChange,
+  onLoadSessionHistory,
   onManualCompress,
   onClearCompression,
   getContextUsage,
@@ -2026,6 +2056,10 @@ const ChatRoute = ({
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
   onActiveSessionChange: (sessionId: string) => void
+  onLoadSessionHistory: (
+    sessionId: string,
+    ...args: Parameters<NonNullable<ChatPageProps['onLoadHistory']>>
+  ) => Promise<SessionHistoryCursor | null>
   onManualCompress: (sessionId: string) => Promise<{ ok: boolean; message: string }>
   onClearCompression: (sessionId: string) => Promise<{ ok: boolean; message: string }>
   getContextUsage: (sessionId: string) => { current: number; trigger: number }
@@ -2044,6 +2078,12 @@ const ChatRoute = ({
   const shareDraftRef = useRef<string | null>(null)
 
   const activeSession = sessions.find((session) => session.id === sessionId)
+  const loadHistory = useCallback(
+    (before: SessionHistoryCursor | null, signal: AbortSignal) =>
+      sessionId ? onLoadSessionHistory(sessionId, before, signal) : Promise.resolve(null),
+    [onLoadSessionHistory, sessionId],
+  )
+
 
   useEffect(() => {
     if (activeSession) {
@@ -2168,6 +2208,7 @@ const ChatRoute = ({
         key={activeSession.id}
         session={activeSession}
         messages={activeMessages}
+        onLoadHistory={user ? loadHistory : undefined}
         onOpenDrawer={onOpenDrawer}
         onSendMessage={(text, options) => onSendMessage(activeSession.id, text, options)}
         onDeleteMessage={onDeleteMessage}
