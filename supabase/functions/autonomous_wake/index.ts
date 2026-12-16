@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { createWakeModelClient, resolveWakeRoute } from './modelClient.mjs'
+import { createWakeModelClient, readChatModelForWake, resolveFollowedWakeRoute } from './modelClient.mjs'
 
 // 沈暮的「自主唤醒」（Agent 版）：独立于聊天的后台自由时间。
 // cron 每 ~10min POST 一次，先过四道闸——① 总开关 enabled；② 今天醒够 N 次没；
@@ -178,15 +178,16 @@ Deno.serve(async (req: Request) => {
   const userId = settings?.user_id as string | undefined
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
-  const route = resolveWakeRoute({
+  const chatModel = await readChatModelForWake(supa, userId, settings?.default_model, state?.wake_model)
+  const route = await resolveFollowedWakeRoute({
     provider: state?.wake_provider,
     format: state?.wake_format,
     wakeModel: state?.wake_model,
-    defaultModel: settings?.default_model,
+    defaultModel: chatModel,
     relayBase: RELAY_BASE_URL,
     relayKey: RELAY_API_KEY,
     openRouterKey: OPENROUTER_API_KEY,
-  })
+  }, state?.chat_route)
   const modelClient = createWakeModelClient(route, REQUEST_TIMEOUT_MS)
   const model = route.model
 

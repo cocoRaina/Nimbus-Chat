@@ -3,6 +3,8 @@ import { getOpenRouterApiKey } from './openrouterKey'
 export type ProviderId = 'openrouter' | 'msuicode'
 export type ApiFormat = 'openai' | 'anthropic' | 'gemini'
 
+export const API_ROUTE_CHANGED = 'nimbus-api-route-changed'
+
 const STORAGE_ACTIVE = 'nimbus_active_api_provider'
 const STORAGE_MSUI_KEY = 'nimbus_msuicode_api_key'
 const STORAGE_MSUI_BASE = 'nimbus_msuicode_base_url'
@@ -51,6 +53,7 @@ export const getActiveProvider = (): ProviderId => {
 export const setActiveProvider = (id: ProviderId) => {
   if (typeof window === 'undefined') return
   window.localStorage.setItem(STORAGE_ACTIVE, id)
+  window.dispatchEvent(new Event(API_ROUTE_CHANGED))
 }
 
 export const getMsuicodeApiKey = (): string => {
@@ -77,6 +80,7 @@ export const getMsuicodeBaseUrl = (): string => {
 export const saveMsuicodeBaseUrl = (url: string) => {
   if (typeof window === 'undefined') return
   window.localStorage.setItem(STORAGE_MSUI_BASE, url.trim())
+  window.dispatchEvent(new Event(API_ROUTE_CHANGED))
 }
 
 const readFormat = (key: string): ApiFormat => {
@@ -88,6 +92,7 @@ const readFormat = (key: string): ApiFormat => {
 const writeFormat = (key: string, format: ApiFormat) => {
   if (typeof window === 'undefined') return
   window.localStorage.setItem(key, format)
+  window.dispatchEvent(new Event(API_ROUTE_CHANGED))
 }
 
 export const getOpenRouterFormat = (): ApiFormat =>

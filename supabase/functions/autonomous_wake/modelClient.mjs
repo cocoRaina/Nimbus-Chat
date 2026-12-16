@@ -12,6 +12,46 @@ const openRouterModel = (model) => {
   return model
 }
 
+export async function readChatModelForWake(supabase, userId, defaultModel, wakeModel) {
+  if (wakeModel?.trim() || !userId) return defaultModel
+
+  const { data } = await supabase
+    .from('sessions')
+    .select('override_model')
+    .eq('user_id', userId)
+    .eq('is_archived', false)
+    .order('updated_at', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  return data?.override_model?.trim() || defaultModel
+}
+
+export async function resolveFollowedWakeRoute(options, chatRoute) {
+  if (options.wakeModel?.trim() || !chatRoute) return resolveWakeRoute(options)
+  if (!['relay', 'openrouter'].includes(chatRoute.provider) ||
+      !['openai', 'anthropic', 'gemini'].includes(chatRoute.format)) {
+    return resolveWakeRoute(options)
+  }
+
+  const route = resolveWakeRoute({ ...options, provider: chatRoute.provider, format: chatRoute.format })
+  if (route.error || chatRoute.provider !== 'relay') return route
+
+  let configuredBase
+  try {
+    configuredBase = new URL(options.relayBase.trim())
+  } catch {
+    return { ...route, error: '唤醒服务的中转地址无效' }
+  }
+  const base = configuredBase.origin + configuredBase.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base))
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return fingerprint === chatRoute.relay_fingerprint
+    ? route
+    : { ...route, error: '聊天已换到另一个中转，需更新唤醒服务的中转配置' }
+}
+
 export function resolveWakeRoute({ provider, format, wakeModel, defaultModel, relayBase, relayKey, openRouterKey }) {
   const relay = provider === 'relay'
   const modelId = wakeModel?.trim() || defaultModel?.trim() || 'claude-opus-4-6'

@@ -122,7 +122,7 @@ async function runWake({ force = false } = {}) {
     return { ran: false, error: 'env not configured' }
   }
 
-  const { createWakeModelClient, resolveWakeRoute } = await import('../supabase/functions/autonomous_wake/modelClient.mjs')
+  const { createWakeModelClient, readChatModelForWake, resolveFollowedWakeRoute } = await import('../supabase/functions/autonomous_wake/modelClient.mjs')
   const supa = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
   const now = new Date()
   const todayKey = beijingDate(now)
@@ -173,15 +173,16 @@ async function runWake({ force = false } = {}) {
   const userId = settings?.user_id
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
-  const route = resolveWakeRoute({
+  const chatModel = await readChatModelForWake(supa, userId, settings?.default_model, state?.wake_model)
+  const route = await resolveFollowedWakeRoute({
     provider: state?.wake_provider,
     format: state?.wake_format,
     wakeModel: state?.wake_model,
-    defaultModel: settings?.default_model,
+    defaultModel: chatModel,
     relayBase: RELAY_BASE_URL,
     relayKey: RELAY_API_KEY,
     openRouterKey: OPENROUTER_API_KEY,
-  })
+  }, state?.chat_route)
   const modelClient = createWakeModelClient(route, REQUEST_TIMEOUT_MS)
   const model = route.model
 

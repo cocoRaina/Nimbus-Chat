@@ -94,7 +94,8 @@ import {
 import { resolveModelId } from './utils/modelResolver'
 import { fetchOpenRouter } from './api/openrouter'
 import { convertOpenAiRequestToAnthropic } from './api/anthropic'
-import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from './storage/apiProvider'
+import { API_ROUTE_CHANGED, getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from './storage/apiProvider'
+import { syncWakeChatRoute } from './storage/autonomousWake'
 import { syncImageCaptionsFromCloud } from './storage/imageCaptions'
 import {
   setRemoteStickerCache,
@@ -344,6 +345,28 @@ const App = () => {
     () => createDefaultSettings(user?.id ?? 'local'),
     [user?.id],
   )
+  useEffect(() => {
+    if (!user?.id || !supabase) return
+    let timer: number | undefined
+    let closed = false
+    let pending = Promise.resolve()
+    const syncRoute = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        pending = pending.then(async () => {
+          if (!closed) await syncWakeChatRoute()
+        }).catch((error) => console.warn('同步自主唤醒渠道失败', error))
+      }, 150)
+    }
+    syncRoute()
+    window.addEventListener(API_ROUTE_CHANGED, syncRoute)
+    return () => {
+      closed = true
+      window.clearTimeout(timer)
+      window.removeEventListener(API_ROUTE_CHANGED, syncRoute)
+    }
+  }, [user?.id])
+
   const activeSettings = userSettings ?? fallbackSettings
   const defaultModelId =
     activeSettings.defaultModel?.trim().length > 0

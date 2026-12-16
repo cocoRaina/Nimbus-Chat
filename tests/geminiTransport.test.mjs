@@ -13,11 +13,11 @@ test('Gemini uses the native route and reports its own cache usage when switchin
     const { fetchOpenRouter, fetchOpenRouterModels } = await server.ssrLoadModule('/src/api/openrouter.ts')
     const config = await server.ssrLoadModule('/src/storage/apiProvider.ts')
     const data = new Map()
-    globalThis.window = { localStorage: {
+    globalThis.window = Object.assign(new EventTarget(), { localStorage: {
       getItem: key => data.get(key) ?? null,
       setItem: (key, value) => data.set(key, value),
       removeItem: key => data.delete(key),
-    } }
+    } })
     config.setActiveProvider('msuicode')
     config.saveMsuicodeApiKey('unit-test')
     config.saveMsuicodeBaseUrl('https://example.invalid/v1beta')

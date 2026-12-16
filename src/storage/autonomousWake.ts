@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client'
 
-import type { ApiFormat } from './apiProvider'
+import { getProviderConfig, type ApiFormat } from './apiProvider'
 
 // The client updates settings only. The scheduler owns status and counters.
 export type WakeProvider = 'openrouter' | 'relay'
@@ -72,4 +72,27 @@ export const saveAutonomousWakeConfig = async (
     .maybeSingle()
   if (error || !data) return { ok: false, error: error?.message ?? '设置未保存，请检查账号权限' }
   return { ok: true }
+}
+
+export async function syncWakeChatRoute() {
+  if (!supabase) return
+  const { id, baseUrl, format, apiKey } = getProviderConfig()
+  if (!apiKey) return
+
+  let relayFingerprint: string | undefined
+  if (id === 'msuicode') {
+    const url = new URL(baseUrl)
+    const base = url.origin + url.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base))
+    relayFingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
+
+  const { error } = await supabase.from('autonomous_state').update({
+    chat_route: {
+      provider: id === 'msuicode' ? 'relay' : 'openrouter',
+      format,
+      ...(relayFingerprint && { relay_fingerprint: relayFingerprint }),
+    },
+  }).eq('id', 1).select('id').single()
+  if (error) throw error
 }

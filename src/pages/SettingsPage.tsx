@@ -21,6 +21,7 @@ import {
   saveOpenRouterApiKey,
 } from '../storage/openrouterKey'
 import {
+  API_ROUTE_CHANGED,
   DEFAULT_MSUICODE_BASE,
   clearMsuicodeApiKey,
   deriveProviderDisplayName,
@@ -364,6 +365,7 @@ const SettingsPage = ({
       return
     }
     saveOpenRouterApiKey(trimmed)
+    window.dispatchEvent(new Event(API_ROUTE_CHANGED))
     setOpenRouterApiKeyInput(trimmed)
     setOpenRouterApiKeyStatus('saved')
     setCatalogReloadKey((value) => value + 1)

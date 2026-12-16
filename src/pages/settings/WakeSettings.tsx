@@ -20,6 +20,7 @@ export default function WakeSettings({
   const [draftWakeConfig, setDraftWakeConfig] = useState<AutonomousWakeConfig>(DEFAULT_WAKE_CONFIG)
   const [wakeStatus, setWakeStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [loaded, setLoaded] = useState(false)
+  const [followChatModel, setFollowChatModel] = useState(true)
   const [wakeError, setWakeError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export default function WakeSettings({
         if (cancelled) return
         setWakeConfig(cfg)
         setDraftWakeConfig(cfg)
+        setFollowChatModel(!cfg.wakeModel.trim())
         setLoaded(true)
         setWakeStatus('saved')
       })
@@ -43,25 +45,27 @@ export default function WakeSettings({
     }
   }, [])
 
+  const wakeModel = followChatModel ? '' : draftWakeConfig.wakeModel.trim()
   const hasUnsavedWake =
     draftWakeConfig.enabled !== wakeConfig.enabled ||
     draftWakeConfig.wakeProvider !== wakeConfig.wakeProvider ||
     draftWakeConfig.maxWakesPerDay !== wakeConfig.maxWakesPerDay ||
-    draftWakeConfig.wakeModel !== wakeConfig.wakeModel ||
+    wakeModel !== wakeConfig.wakeModel ||
     draftWakeConfig.wakeFormat !== wakeConfig.wakeFormat
 
   const handleSaveWake = useCallback(async () => {
     setWakeStatus('saving')
     setWakeError(null)
-    const res = await saveAutonomousWakeConfig(draftWakeConfig)
+    const config = { ...draftWakeConfig, wakeModel }
+    const res = await saveAutonomousWakeConfig(config)
     if (res.ok) {
-      setWakeConfig(draftWakeConfig)
+      setWakeConfig(config)
       setWakeStatus('saved')
     } else {
       setWakeStatus('error')
       setWakeError(res.error ?? '保存失败')
     }
-  }, [draftWakeConfig])
+  }, [draftWakeConfig, wakeModel])
 
   return (
     <section className={className}>
@@ -86,65 +90,83 @@ export default function WakeSettings({
               </label>
             </div>
 
-            <label>唤醒走哪个站</label>
-            <div className="system-prompt-actions" role="radiogroup" aria-label="唤醒使用的 API">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={draftWakeConfig.wakeProvider === 'openrouter'}
-                className={draftWakeConfig.wakeProvider === 'openrouter' ? 'primary' : 'ghost'}
-                onClick={() =>
-                  setDraftWakeConfig((c) => ({
-                    ...c,
-                    wakeProvider: 'openrouter',
-                    wakeFormat: c.wakeFormat === 'gemini' ? 'auto' : c.wakeFormat,
-                  }))
-                }
-              >
-                OpenRouter
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={draftWakeConfig.wakeProvider === 'relay'}
-                className={draftWakeConfig.wakeProvider === 'relay' ? 'primary' : 'ghost'}
-                onClick={() =>
-                  setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'relay' }))
-                }
-              >
-                中转（聊天用的站）
-              </button>
-            </div>
-            <span className="settings-hint">
-              中转地址和密钥使用服务端配置。
-            </span>
-
-            <label htmlFor="wakeModel">唤醒模型</label>
-            <input
-              id="wakeModel"
-              list="wakeModels"
-              maxLength={200}
-              placeholder="留空时跟随默认聊天模型"
-              value={draftWakeConfig.wakeModel}
-              onChange={(event) => setDraftWakeConfig((c) => ({ ...c, wakeModel: event.target.value }))}
-            />
-            <datalist id="wakeModels">
-              {modelIds.map((id) => <option key={id} value={id} />)}
-            </datalist>
-
-            <label htmlFor="wakeFormat">唤醒 API 格式</label>
+            <label htmlFor="wakeModelMode">唤醒模型</label>
             <select
-              id="wakeFormat"
-              value={draftWakeConfig.wakeFormat}
-              onChange={(event) => setDraftWakeConfig((c) => ({
-                ...c, wakeFormat: event.target.value as WakeFormat,
-              }))}
+              id="wakeModelMode"
+              value={followChatModel ? 'chat' : 'fixed'}
+              onChange={(event) => setFollowChatModel(event.target.value === 'chat')}
             >
-              <option value="auto">自动（Claude 原生，其余用 OpenAI 兼容）</option>
-              <option value="anthropic">Claude 原生</option>
-              <option value="openai">OpenAI 兼容</option>
-              {draftWakeConfig.wakeProvider === 'relay' && <option value="gemini">Gemini 原生</option>}
+              <option value="chat">跟随聊天</option>
+              <option value="fixed">指定模型</option>
             </select>
+            {followChatModel ? (
+              <span className="settings-hint">下次唤醒会跟随聊天的模型、渠道和 API 格式。中转需要服务端配置对应的地址和密钥。</span>
+            ) : (
+              <>
+                <label htmlFor="wakeModel">指定唤醒模型</label>
+                <input
+                  id="wakeModel"
+                  list="wakeModels"
+                  maxLength={200}
+                  value={draftWakeConfig.wakeModel}
+                  onChange={(event) => setDraftWakeConfig((c) => ({ ...c, wakeModel: event.target.value }))}
+                />
+                <datalist id="wakeModels">
+                  {modelIds.map((id) => <option key={id} value={id} />)}
+                </datalist>
+              </>
+            )}
+
+            {!followChatModel && (
+              <>
+                <label>唤醒走哪个站</label>
+                <div className="system-prompt-actions" role="radiogroup" aria-label="唤醒使用的 API">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={draftWakeConfig.wakeProvider === 'openrouter'}
+                    className={draftWakeConfig.wakeProvider === 'openrouter' ? 'primary' : 'ghost'}
+                    onClick={() =>
+                      setDraftWakeConfig((c) => ({
+                        ...c,
+                        wakeProvider: 'openrouter',
+                        wakeFormat: c.wakeFormat === 'gemini' ? 'auto' : c.wakeFormat,
+                      }))
+                    }
+                  >
+                    OpenRouter
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={draftWakeConfig.wakeProvider === 'relay'}
+                    className={draftWakeConfig.wakeProvider === 'relay' ? 'primary' : 'ghost'}
+                    onClick={() =>
+                      setDraftWakeConfig((c) => ({ ...c, wakeProvider: 'relay' }))
+                    }
+                  >
+                    中转
+                  </button>
+                </div>
+                <span className="settings-hint">
+                  中转地址和密钥使用服务端配置。
+                </span>
+
+                <label htmlFor="wakeFormat">唤醒 API 格式</label>
+                <select
+                  id="wakeFormat"
+                  value={draftWakeConfig.wakeFormat}
+                  onChange={(event) => setDraftWakeConfig((c) => ({
+                    ...c, wakeFormat: event.target.value as WakeFormat,
+                  }))}
+                >
+                  <option value="auto">自动（Claude 原生，其余用 OpenAI 兼容）</option>
+                  <option value="anthropic">Claude 原生</option>
+                  <option value="openai">OpenAI 兼容</option>
+                  {draftWakeConfig.wakeProvider === 'relay' && <option value="gemini">Gemini 原生</option>}
+                </select>
+              </>
+            )}
             {wakeConfig.lastNote && <span className="settings-hint">上次唤醒 · {wakeConfig.lastNote}</span>}
 
             <label htmlFor="wakeMaxPerDay">每天最多唤醒次数 (1 - 12)</label>
@@ -172,7 +194,7 @@ export default function WakeSettings({
                 type="button"
                 className="primary"
                 onClick={() => void handleSaveWake()}
-                disabled={!loaded || !hasUnsavedWake || wakeStatus === 'saving'}
+                disabled={!loaded || !hasUnsavedWake || (!followChatModel && !wakeModel) || wakeStatus === 'saving'}
               >
                 {wakeStatus === 'saving' ? '保存中…' : '保存'}
               </button>
