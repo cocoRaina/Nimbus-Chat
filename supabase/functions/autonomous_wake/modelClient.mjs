@@ -28,43 +28,16 @@ export async function readChatModelForWake(supabase, userId, defaultModel, wakeM
   return data?.override_model?.trim() || defaultModel
 }
 
-export async function resolveFollowedWakeRoute(options, chatRoute) {
+export function resolveFollowedWakeRoute(options, chatRoute) {
   if (options.wakeModel?.trim() || !chatRoute) return resolveWakeRoute(options)
   if (!['relay', 'openrouter'].includes(chatRoute.provider) ||
       !['openai', 'anthropic', 'gemini'].includes(chatRoute.format)) {
     return resolveWakeRoute(options)
   }
 
-  const route = resolveWakeRoute({ ...options, provider: chatRoute.provider, format: chatRoute.format })
-  if (route.error || chatRoute.provider !== 'relay') return route
-
-  const configuredBases = [options.relayBase, ...(options.relayAliases ?? [])]
-    .flatMap((value) => (typeof value === 'string' ? value.split(',') : []))
-    .map((value) => value.trim())
-    .filter(Boolean)
-
-  const fingerprints = []
-  for (const rawBase of configuredBases) {
-    if (/^[0-9a-f]{64}$/i.test(rawBase)) {
-      fingerprints.push(rawBase.toLowerCase())
-      continue
-    }
-    let configuredBase
-    try {
-      configuredBase = new URL(rawBase)
-    } catch {
-      if (rawBase === options.relayBase?.trim()) {
-        return { ...route, error: '唤醒服务的中转地址无效' }
-      }
-      continue
-    }
-    const base = configuredBase.origin + configuredBase.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base))
-    fingerprints.push(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
-  }
-  return fingerprints.includes(chatRoute.relay_fingerprint)
-    ? route
-    : { ...route, error: '聊天已换到另一个中转，需更新唤醒服务的中转配置' }
+  // Chat provides the protocol. The relay destination and credentials come
+  // from deployment config, which may point behind the app's reverse proxy.
+  return resolveWakeRoute({ ...options, provider: chatRoute.provider, format: chatRoute.format })
 }
 
 export function resolveWakeRoute({ provider, format, wakeModel, defaultModel, relayBase, relayKey, openRouterKey }) {
@@ -88,7 +61,18 @@ export function resolveWakeRoute({ provider, format, wakeModel, defaultModel, re
   if (!relay && !openRouterKey?.trim()) return { ...route, error: '唤醒缺少 OpenRouter 密钥' }
   if (!relay && protocol === 'gemini') return { ...route, error: 'OpenRouter 唤醒请使用 OpenAI 兼容格式' }
 
-  const base = relay ? relayBase.trim().replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '') : 'https://openrouter.ai/api'
+  let base = 'https://openrouter.ai/api'
+  if (relay) {
+    try {
+      const url = new URL(relayBase.trim())
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        return { ...route, error: '唤醒服务的中转地址无效' }
+      }
+      base = url.origin + url.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+    } catch {
+      return { ...route, error: '唤醒服务的中转地址无效' }
+    }
+  }
   if (protocol === 'gemini') {
     const geminiModel = model.replace(/^(?:google\/|models\/)+/, '')
     route.url = base + '/v1beta/models/' + encodeURIComponent(geminiModel) + ':generateContent'

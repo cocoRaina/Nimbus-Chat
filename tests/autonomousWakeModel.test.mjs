@@ -163,41 +163,19 @@ test('follow mode switches both site and format using the server keys', async ()
   assert.equal(relay.headers['x-goog-api-key'], routeOptions.relayKey)
 })
 
-test('a different relay is reported without sending the server key to it', async () => {
+test('an app reverse proxy still uses the configured server relay', async () => {
   const route = await resolveFollowedWakeRoute(routeOptions, {
     provider: 'relay',
     format: 'openai',
     relay_fingerprint: createHash('sha256').update('https://other-relay.example').digest('hex'),
   })
-  const client = createWakeModelClient(route, 1000, () => assert.fail('mismatched relay must not be called'))
-  assert.equal(await client.call('system prompt', [], tools, 100), null)
-  assert.match(client.error, /另一个中转/)
-})
-
-test('follow mode accepts a configured relay alias or fingerprint for reverse proxies', async () => {
-  const proxyFingerprint = createHash('sha256').update('https://proxy.example/relay').digest('hex')
-  const byUrl = await resolveFollowedWakeRoute({
-    ...routeOptions,
-    defaultModel: 'gemini-4-neon',
-    relayAliases: ['https://proxy.example/relay/v1'],
-  }, {
-    provider: 'relay',
-    format: 'gemini',
-    relay_fingerprint: proxyFingerprint,
+  assert.equal(route.error, '')
+  const client = createWakeModelClient(route, 1000, (url, request) => {
+    assert.equal(url, 'https://relay.example/v1/chat/completions')
+    assert.equal(request.headers.Authorization, 'Bearer ' + routeOptions.relayKey)
+    return Response.json({ choices: [{ message: { content: 'wake complete' } }] })
   })
-  assert.equal(byUrl.error, '')
-  assert.equal(byUrl.url, 'https://relay.example/v1beta/models/gemini-4-neon:generateContent')
-
-  const byFingerprint = await resolveFollowedWakeRoute({
-    ...routeOptions,
-    defaultModel: 'gemini-4-neon',
-    relayAliases: [proxyFingerprint],
-  }, {
-    provider: 'relay',
-    format: 'gemini',
-    relay_fingerprint: proxyFingerprint,
-  })
-  assert.equal(byFingerprint.error, '')
+  assert.equal((await client.call('system prompt', [], tools, 100)).content[0].text, 'wake complete')
 })
 
 test('switching chat channels skips the fixed wake route', async () => {
@@ -205,4 +183,10 @@ test('switching chat channels skips the fixed wake route', async () => {
     provider: 'openrouter', format: 'openai',
   })
   assert.equal(route.url, 'https://relay.example/v1/messages')
+})
+
+test('a followed relay route still requires a configured server address and key', () => {
+  const chatRoute = { provider: 'relay', format: 'anthropic' }
+  assert.match(resolveFollowedWakeRoute({ ...routeOptions, relayKey: '' }, chatRoute).error, /未配置/)
+  assert.match(resolveFollowedWakeRoute({ ...routeOptions, relayBase: 'invalid' }, chatRoute).error, /地址无效/)
 })

@@ -179,7 +179,7 @@ Deno.serve(async (req: Request) => {
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
   const chatModel = await readChatModelForWake(supa, userId, settings?.default_model, state?.wake_model)
-  const route = await resolveFollowedWakeRoute({
+  const route = resolveFollowedWakeRoute({
     provider: state?.wake_provider,
     format: state?.wake_format,
     wakeModel: state?.wake_model,

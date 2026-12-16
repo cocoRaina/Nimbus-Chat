@@ -115,7 +115,6 @@ async function runWake({ force = false } = {}) {
   const TAVILY_API_KEY = process.env.TAVILY_API_KEY || ''
   const RELAY_BASE_URL = process.env.RELAY_BASE_URL || ''
   const RELAY_API_KEY = process.env.RELAY_API_KEY || ''
-  const RELAY_ALIASES = process.env.RELAY_ALIASES || process.env.RELAY_BASE_URL_ALIASES || ''
   const SUPABASE_URL = process.env.SUPABASE_URL || ''
   const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 
@@ -175,13 +174,12 @@ async function runWake({ force = false } = {}) {
   const persona = typeof settings?.system_prompt === 'string' ? settings.system_prompt : ''
 
   const chatModel = await readChatModelForWake(supa, userId, settings?.default_model, state?.wake_model)
-  const route = await resolveFollowedWakeRoute({
+  const route = resolveFollowedWakeRoute({
     provider: state?.wake_provider,
     format: state?.wake_format,
     wakeModel: state?.wake_model,
     defaultModel: chatModel,
     relayBase: RELAY_BASE_URL,
-    relayAliases: RELAY_ALIASES ? RELAY_ALIASES.split(',').map(s => s.trim()).filter(Boolean) : [],
     relayKey: RELAY_API_KEY,
     openRouterKey: OPENROUTER_API_KEY,
   }, state?.chat_route)
