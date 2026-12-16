@@ -38,16 +38,31 @@ export async function resolveFollowedWakeRoute(options, chatRoute) {
   const route = resolveWakeRoute({ ...options, provider: chatRoute.provider, format: chatRoute.format })
   if (route.error || chatRoute.provider !== 'relay') return route
 
-  let configuredBase
-  try {
-    configuredBase = new URL(options.relayBase.trim())
-  } catch {
-    return { ...route, error: '唤醒服务的中转地址无效' }
+  const configuredBases = [options.relayBase, ...(options.relayAliases ?? [])]
+    .flatMap((value) => (typeof value === 'string' ? value.split(',') : []))
+    .map((value) => value.trim())
+    .filter(Boolean)
+
+  const fingerprints = []
+  for (const rawBase of configuredBases) {
+    if (/^[0-9a-f]{64}$/i.test(rawBase)) {
+      fingerprints.push(rawBase.toLowerCase())
+      continue
+    }
+    let configuredBase
+    try {
+      configuredBase = new URL(rawBase)
+    } catch {
+      if (rawBase === options.relayBase?.trim()) {
+        return { ...route, error: '唤醒服务的中转地址无效' }
+      }
+      continue
+    }
+    const base = configuredBase.origin + configuredBase.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base))
+    fingerprints.push(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
   }
-  const base = configuredBase.origin + configuredBase.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base))
-  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return fingerprint === chatRoute.relay_fingerprint
+  return fingerprints.includes(chatRoute.relay_fingerprint)
     ? route
     : { ...route, error: '聊天已换到另一个中转，需更新唤醒服务的中转配置' }
 }

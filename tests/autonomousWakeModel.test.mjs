@@ -174,6 +174,32 @@ test('a different relay is reported without sending the server key to it', async
   assert.match(client.error, /另一个中转/)
 })
 
+test('follow mode accepts a configured relay alias or fingerprint for reverse proxies', async () => {
+  const proxyFingerprint = createHash('sha256').update('https://proxy.example/relay').digest('hex')
+  const byUrl = await resolveFollowedWakeRoute({
+    ...routeOptions,
+    defaultModel: 'gemini-4-neon',
+    relayAliases: ['https://proxy.example/relay/v1'],
+  }, {
+    provider: 'relay',
+    format: 'gemini',
+    relay_fingerprint: proxyFingerprint,
+  })
+  assert.equal(byUrl.error, '')
+  assert.equal(byUrl.url, 'https://relay.example/v1beta/models/gemini-4-neon:generateContent')
+
+  const byFingerprint = await resolveFollowedWakeRoute({
+    ...routeOptions,
+    defaultModel: 'gemini-4-neon',
+    relayAliases: [proxyFingerprint],
+  }, {
+    provider: 'relay',
+    format: 'gemini',
+    relay_fingerprint: proxyFingerprint,
+  })
+  assert.equal(byFingerprint.error, '')
+})
+
 test('switching chat channels skips the fixed wake route', async () => {
   const route = await resolveFollowedWakeRoute({ ...routeOptions, wakeModel: 'claude-opus-4-6' }, {
     provider: 'openrouter', format: 'openai',
