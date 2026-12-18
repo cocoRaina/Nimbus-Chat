@@ -95,8 +95,11 @@ test('Gemini returns two tool calls and replays their signatures and results bef
     }))
     const signedParts = [
       { text: 'Check both sources', thought: true },
+      { thought: true },
+      { text: '' },
       { functionCall: { name: 'search_memory', args: {}, id: 'native-memory' }, thoughtSignature: 'keep-verbatim' },
       { functionCall: { name: 'browse_album', args: {} } },
+      { thoughtSignature: 'empty-text-signature' },
     ]
     const seen = []
     const makeResult = (parts, usageMetadata) => ({
@@ -145,7 +148,10 @@ test('Gemini returns two tool calls and replays their signatures and results bef
     })).json()
     assert.deepEqual(seen[0].tools, seen[2].tools)
     assert.equal(seen[2].toolConfig.functionCallingConfig.mode, 'NONE')
-    assert.deepEqual(seen[2].contents[1], { role: 'model', parts: signedParts })
+    assert.deepEqual(seen[2].contents[1], { role: 'model', parts: [
+      signedParts[0], signedParts[3], signedParts[4],
+      { thoughtSignature: 'empty-text-signature', text: '' },
+    ] })
     assert.deepEqual(seen[2].contents[2], { role: 'user', parts: [
       { functionResponse: { name: 'search_memory', id: 'native-memory', response: { source: 'search_memory' } } },
       { functionResponse: { name: 'browse_album', response: { source: 'browse_album' } } },

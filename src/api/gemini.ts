@@ -11,6 +11,24 @@ type Part = {
   functionCall?: FunctionCall
   functionResponse?: { name: string; id?: string; response: Record<string, unknown> }
 }
+// A streamed part can contain only metadata. Gemini requires a data field
+// when the part is replayed in a generateContent request.
+const REPLAY_DATA_FIELDS = [
+  'inlineData', 'fileData', 'functionCall', 'functionResponse',
+  'executableCode', 'codeExecutionResult', 'toolCall', 'toolResponse',
+] as const
+
+function replayableGeminiParts(parts: Part[]): Part[] {
+  return parts.flatMap((part) => {
+    if (!part || typeof part !== 'object') return []
+    const hasContent = Boolean(part.text?.length) ||
+      REPLAY_DATA_FIELDS.some((field) => field in part && (part as Record<string, unknown>)[field] != null)
+    if (hasContent) return [part]
+    if (part.thoughtSignature) return [{ ...part, text: '' }]
+    return []
+  })
+}
+
 type OpenAiFunction = { name: string; description?: string; parameters?: Record<string, unknown> }
 type OpenAiTool = { type: 'function'; function: OpenAiFunction }
 
@@ -35,13 +53,16 @@ function getTools(body: Record<string, unknown>) {
 }
 
 function getToolCalls(parts: Part[]) {
-  return parts.flatMap(({ functionCall: call }, index) => call ? [{
-    index,
-    id: call.id || 'gemini-call-' + index,
-    type: 'function' as const,
-    function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
-    nativeId: call.id,
-  }] : [])
+  return parts.flatMap((part, index) => {
+    const call = part?.functionCall
+    return call ? [{
+      index,
+      id: call.id || 'gemini-call-' + index,
+      type: 'function' as const,
+      function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+      nativeId: call.id,
+    }] : []
+  })
 }
 
 function toFunctionResult(content: Message['content']): Record<string, unknown> {
@@ -82,10 +103,15 @@ export async function buildGeminiRequest(body: Record<string, unknown>) {
       continue
     }
     if (message.role === 'assistant' && message.gemini_parts?.length) {
-      if (pendingCalls.size) throw new Error('Gemini 工具调用尚未收到完整结果。')
-      for (const call of getToolCalls(message.gemini_parts)) pendingCalls.set(call.id, call)
-      append('model', message.gemini_parts)
-      continue
+      const parts = replayableGeminiParts(message.gemini_parts)
+      if (parts.length) {
+        if (pendingCalls.size) throw new Error('Gemini 工具调用尚未收到完整结果。')
+        // Keep the original indices for calls without a native ID. They are
+        // also used to identify the matching tool responses.
+        for (const call of getToolCalls(message.gemini_parts)) pendingCalls.set(call.id, call)
+        append('model', parts)
+        continue
+      }
     }
     if (message.tool_calls?.length) throw new Error('Gemini 工具调用缺少原始响应。')
     const blocks = typeof message.content === 'string'
