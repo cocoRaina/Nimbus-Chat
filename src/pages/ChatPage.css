@@ -316,7 +316,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 140px;
+  width: 320px;
+  min-width: 0;
 }
 
 .header-menu button {
@@ -449,13 +450,28 @@
   flex-shrink: 0;
 }
 .header-menu-select select {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
+  text-overflow: ellipsis;
   border: 1px solid #DCE7F2;
   border-radius: 6px;
   padding: 6px 8px;
   font-size: 13px;
   background: #fff;
+}
+
+@media (max-width: 560px) {
+  .header-menu-select {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .header-menu-select select {
+    flex: auto;
+    width: 100%;
+  }
 }
 
 /* WeChat-style attach panel — sits in flow BELOW the composer row (where

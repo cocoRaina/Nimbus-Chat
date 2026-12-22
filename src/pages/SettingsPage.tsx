@@ -1210,6 +1210,7 @@ const SettingsPage = ({
                     <select
                       id="enabled-models"
                       value={selectedModelId}
+                      title={catalogMap.get(selectedModelId) ?? selectedModelId}
                       onChange={(event) => handleSetDefault(event.target.value)}
                     >
                       {draftEnabledModels.map((modelId) => (

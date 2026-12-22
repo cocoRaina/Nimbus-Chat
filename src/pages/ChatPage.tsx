@@ -2111,7 +2111,11 @@ const ChatPage = ({
                 <div
                   className="header-menu"
                   ref={headerMenuPortalRef}
-                  style={{ top: `${headerMenuPosition.top}px`, right: `${headerMenuPosition.right}px` }}
+                  style={{
+                    top: `${headerMenuPosition.top}px`,
+                    right: `${headerMenuPosition.right}px`,
+                    maxWidth: `calc(100% - ${headerMenuPosition.right + 12}px)`,
+                  }}
                 >
                   <DirectoryRow label="模型与 API 连接" to="/settings/preferences?section=models"
                     onClick={() => setOpenHeaderMenu(false)} />
@@ -2138,6 +2142,7 @@ const ChatPage = ({
                     <span>本会话模型</span>
                     <select
                       value={selectedModel}
+                      title={selectedModel}
                       onChange={(event) => {
                         const next = event.target.value
                         onSelectModel(next === defaultModel ? null : next)

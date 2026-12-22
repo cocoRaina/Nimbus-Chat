@@ -710,6 +710,7 @@
 
 .settings-model-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -765,10 +766,25 @@
 .settings-model-key { display: flex; gap: 8px; align-items: center; }
 .settings-model-key input { flex: 1 1 0; width: 0; }
 .settings-model-actions { margin-top: 0; }
-.settings-model-default { display: grid; gap: 6px; }
-.settings-model-input-row { display: flex; flex-wrap: wrap; }
-.settings-model-input-row > label { flex-basis: 100%; }
-.settings-model-input-row :is(input, select) { flex: 1 1 100px; min-width: 0; }
+.settings-model-default {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.settings-form .settings-model-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.settings-model-input-row > label { grid-column: 1 / -1; }
+
+.settings-model-input-row :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.settings-model-input-row select { text-overflow: ellipsis; }
 
 .settings-model-disclosure > summary {
   display: flex;
