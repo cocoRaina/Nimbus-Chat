@@ -68,14 +68,25 @@ async function accessThemes(userId: string, update?: (state: ChatThemeState) => 
 
 export const loadChatThemes = (userId: string) => accessThemes(userId)
 
-export async function setChatTheme(userId: string, theme: ChatTheme | null) {
-  const state = await accessThemes(userId, (previous) => ({
+async function updateChatThemes(userId: string, update: (previous: ChatThemeState) => ChatThemeState) {
+  const state = await accessThemes(userId, update)
+  window.dispatchEvent(new CustomEvent(chatThemeChanged, { detail: { userId, state } }))
+}
+
+export function setChatTheme(userId: string, theme: ChatTheme | null) {
+  return updateChatThemes(userId, (previous) => ({
     activeId: theme?.id ?? null,
     themes: !theme || previous.themes.some(({ id }) => id === theme.id)
       ? previous.themes
       : [...previous.themes, theme],
   }))
-  window.dispatchEvent(new CustomEvent(chatThemeChanged, { detail: { userId, state } }))
+}
+
+export function removeChatTheme(userId: string, themeId: string) {
+  return updateChatThemes(userId, (previous) => ({
+    activeId: previous.activeId === themeId ? null : previous.activeId,
+    themes: previous.themes.filter(({ id }) => id !== themeId),
+  }))
 }
 
 function bubbleVars(side: string, bubble: BubbleTheme) {

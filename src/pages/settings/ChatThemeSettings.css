@@ -104,7 +104,13 @@
 .chat-theme-card__library summary { padding-block: 7px; cursor: pointer; }
 .chat-theme-card__library summary span { padding-inline-start: 4px; color: #526981; }
 .chat-theme-card__themes { display: grid; gap: 5px; padding-block: 3px; }
-.settings-page .chat-theme-card__themes button {
+.chat-theme-card__theme-row {
+  display: flex;
+  gap: 6px;
+}
+
+.settings-page .chat-theme-card__theme-select {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -116,6 +122,15 @@
   color: #29435e;
   border-radius: 10px;
 }
-.settings-page .chat-theme-card__themes button[aria-pressed="true"] { border-color: #91adc9; background: #edf4fb; }
-.chat-theme-card__themes button > span { min-width: 0; overflow-wrap: anywhere; }
+.settings-page .chat-theme-card__theme-select[aria-pressed="true"] { border-color: #91adc9; background: #edf4fb; }
+.chat-theme-card__theme-select > span { min-width: 0; overflow-wrap: anywhere; }
 .chat-theme-card__themes small { flex: 0 0 auto; font-size: 11px; color: #526981; }
+
+
+.settings-page .chat-theme-card__theme-remove {
+  flex: 0 0 auto;
+  min-height: 40px;
+  border-radius: 10px;
+  background: #fff5f6;
+  color: #9b343f;
+}

@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 import { useChatThemes } from '../../hooks/useChatThemes'
-import { chatThemeStyle, setChatTheme, type ChatTheme } from '../../storage/chatThemes'
+import ConfirmDialog from '../../components/ConfirmDialog'
+import { chatThemeStyle, removeChatTheme, setChatTheme, type ChatTheme } from '../../storage/chatThemes'
 import './ChatThemeSettings.css'
 
 export default function ChatThemeSettings({ userId }: { userId: string }) {
   const { active, themes, ready, error } = useChatThemes(userId)
   const fileInput = useRef<HTMLInputElement>(null)
+  const [themeToRemove, setThemeToRemove] = useState<ChatTheme | null>(null)
   const [preview, setPreview] = useState<ChatTheme | null>()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -48,6 +50,23 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
     }
   }
 
+  async function deleteTheme(theme: ChatTheme) {
+    setBusy(true)
+    setMessage('')
+    setFailed(false)
+    try {
+      await removeChatTheme(userId, theme.id)
+      setPreview((previous) => previous?.id === theme.id ? undefined : previous)
+      setMessage(active?.id === theme.id ? '已删除主题，并恢复 Nimbus 默认样式' : '已删除主题')
+    } catch {
+      setFailed(true)
+      setMessage('删除失败，请再试一次。')
+    } finally {
+      setThemeToRemove(null)
+      setBusy(false)
+    }
+  }
+
   function selectTheme(theme: ChatTheme | null) {
     setPreview(theme)
     setFailed(false)
@@ -72,8 +91,8 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
       <div className={`chat-theme-preview${shown ? ' chat-theme-surface' : ''}`} style={chatThemeStyle(shown)}>
         <div className="chat-theme-preview__caption"><span>预览</span><strong>{shown?.name ?? 'Nimbus 默认'}</strong></div>
         <div className="chat-theme-preview__messages">
-          <div className="message out"><div className="bubble theme-text-bubble"><p>今天想换个新壁纸。</p></div></div>
-          <div className="message in"><div className="bubble theme-text-bubble"><p>好啊，我陪你挑。</p></div></div>
+          <div className="message out"><div className="bubble theme-message-bubble"><p>今天想换个新壁纸。</p></div></div>
+          <div className="message in"><div className="bubble theme-message-bubble"><p>好啊，我陪你挑。</p></div></div>
         </div>
         <div className="chat-theme-preview__composer composer-line-row" aria-hidden="true">
           <span className="chat-theme-preview__placeholder">说点什么…</span>
@@ -90,11 +109,15 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
           <summary>已保存的主题 <span>{themes.length}</span></summary>
           <div className="chat-theme-card__themes">
             {[null, ...themes].map((theme) => (
-              <button key={theme?.id ?? 'default'} type="button" disabled={busy} aria-pressed={theme?.id === shown?.id}
-                onClick={() => selectTheme(theme)}>
-                <span>{theme?.name ?? 'Nimbus 默认'}</span>
-                {theme?.id === active?.id && <small>使用中</small>}
-              </button>
+              <div className="chat-theme-card__theme-row" key={theme?.id ?? 'default'}>
+                <button className="chat-theme-card__theme-select" type="button" disabled={busy} aria-pressed={theme?.id === shown?.id}
+                  onClick={() => selectTheme(theme)}>
+                  <span>{theme?.name ?? 'Nimbus 默认'}</span>
+                  {theme?.id === active?.id && <small>使用中</small>}
+                </button>
+                {theme && <button className="chat-theme-card__theme-remove" type="button" disabled={busy}
+                  aria-label={`删除主题 ${theme.name}`} onClick={() => setThemeToRemove(theme)}>删除</button>}
+              </div>
             ))}
           </div>
         </details>
@@ -122,6 +145,18 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
       {error ? <p className="chat-theme-card__status is-error" role="alert">当前设备无法读取主题存储。</p>
         : message ? <p className={`chat-theme-card__status${failed ? ' is-error' : ''}`} role={failed ? 'alert' : 'status'}>{message}</p>
         : <p className="chat-theme-card__hint">支持 .ktheme 或 .zip 主题包 · 仅保存到这台设备</p>}
+      <ConfirmDialog
+        open={Boolean(themeToRemove)}
+        title="删除聊天主题？"
+        description={themeToRemove?.id === active?.id
+          ? '删除后，聊天页会恢复 Nimbus 默认样式。'
+          : '这个主题会从本机保存的主题列表移除。'}
+        confirmLabel="删除主题"
+        confirmDisabled={busy}
+        cancelDisabled={busy}
+        onCancel={() => setThemeToRemove(null)}
+        onConfirm={() => { if (themeToRemove) void deleteTheme(themeToRemove) }}
+      />
     </section>
   )
 }

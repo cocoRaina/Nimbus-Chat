@@ -434,14 +434,14 @@ const MessageRow = memo(function MessageRow({
         const isFirst = chunkIdx === 0
         const isImageRow = seg.type === 'images'
         const isFileRow = seg.type === 'files'
-        const textBubble = seg.type === 'text'
         const attachmentRows = Number(images.length > 0) + Number(files.length > 0)
         const hasRecordings = chunkIdx === attachmentRows && recordings.length > 0
+        const themedBubble = seg.type === 'text' || seg.type === 'voice' || hasRecordings
         const chunk = seg.text
         return (
           <div
             key={`${message.id}-${chunkIdx}`}
-            className={`bubble ${displaySegments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''} ${isImageRow ? 'bubble-images' : ''} ${textBubble ? 'theme-text-bubble' : ''}`}
+            className={`bubble ${displaySegments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''} ${isImageRow ? 'bubble-images' : ''} ${themedBubble ? 'theme-message-bubble' : ''}`}
             onPointerDown={(event) => onStartLongPress(event, message.id)}
             onPointerUp={onCancelLongPress}
             onPointerLeave={onCancelLongPress}
@@ -2755,7 +2755,7 @@ const ChatPage = ({
                       clone.style.margin = '0'
                       clone.style.width = '100%'
                       clone.style.maxWidth = 'none'
-                      if (chatTheme && src.classList.contains('theme-text-bubble')) {
+                      if (chatTheme && src.classList.contains('theme-message-bubble')) {
                         const appearance = getComputedStyle(src)
                         clone.style.borderImage = appearance.borderImage
                         clone.style.background = appearance.background
