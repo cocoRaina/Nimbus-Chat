@@ -18,13 +18,15 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
     setMessage('')
     setFailed(false)
     try {
-      const { importChatTheme } = await import('../../storage/chatThemeImport')
+      const { importChatTheme } = await import('../../storage/chatThemeImport').catch(() => {
+        throw new Error('主题导入组件加载失败，请重新打开 Nimbus 后再试。')
+      })
       setPreview(await importChatTheme(file))
     } catch (error) {
       setFailed(true)
       setMessage(error instanceof Error && /[\u3400-\u9fff]/.test(error.message)
         ? error.message
-        : '无法打开主题文件，请换一个 .ktheme 文件试试。')
+        : '无法解压主题文件，请重新下载主题包后再试。')
     } finally {
       setBusy(false)
     }
@@ -98,7 +100,8 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
         </details>
       )}
 
-      <input ref={fileInput} type="file" accept=".ktheme,application/zip" hidden aria-label="选择 KakaoTalk 主题文件"
+      {/* Android file pickers can hide .ktheme files when their MIME type is unknown. */}
+      <input ref={fileInput} type="file" hidden aria-label="选择 KakaoTalk 主题文件"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
@@ -118,7 +121,7 @@ export default function ChatThemeSettings({ userId }: { userId: string }) {
       </div>
       {error ? <p className="chat-theme-card__status is-error" role="alert">当前设备无法读取主题存储。</p>
         : message ? <p className={`chat-theme-card__status${failed ? ' is-error' : ''}`} role={failed ? 'alert' : 'status'}>{message}</p>
-        : <p className="chat-theme-card__hint">支持 KakaoTalk 的 .ktheme 文件 · 仅保存到这台设备</p>}
+        : <p className="chat-theme-card__hint">支持 .ktheme 或 .zip 主题包 · 仅保存到这台设备</p>}
     </section>
   )
 }

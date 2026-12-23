@@ -7,10 +7,14 @@ const imageReference = /^(?:url\(\s*)?(?:'([^']+)'|"([^"]+)"|([\w.@/-]+))\s*\)?(
 const color = (value?: string) => value?.match(/^#[a-f\d]{6}$|^#[a-f\d]{3}$/i)?.[0]
 
 export async function importChatTheme(file: File): Promise<ChatTheme> {
-  if (!/\.ktheme$/i.test(file.name)) throw new Error('请选择 .ktheme 主题文件')
+  const extension = /\.(?:ktheme|zip)$/i
+  if (!extension.test(file.name)) throw new Error('请选择 .ktheme 或 .zip 主题包')
   if (file.size > 24 * MB) throw new Error('主题文件超过 24 MB')
 
-  const archive = new Uint8Array(await file.arrayBuffer())
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new Error('手机没能读取这个文件。请先下载到本机，再从「下载」文件夹选择。')
+  })
+  const archive = new Uint8Array(bytes)
   let cssBytes = 0
   const cssFiles = unzipSync(archive, { filter: (entry) => {
     if (entry.name.startsWith('__MACOSX/') || !styleFile.test(entry.name)) return false
@@ -122,7 +126,7 @@ export async function importChatTheme(file: File): Promise<ChatTheme> {
 
   const manifestName = blocks.get('manifeststyle')?.get('-kakaotalk-theme-name')
   const name = (manifestName?.replace(/^url\((.*)\)$/i, '$1').trim().replace(/^['"‘’“”]|['"‘’“”]$/g, '') ||
-    file.name.replace(/\.ktheme$/i, '')).slice(0, 100)
+    file.name.replace(/(?:\.ktheme)?\.zip$|\.ktheme$/i, '')).slice(0, 100)
   const theme: ChatTheme = {
     id: crypto.randomUUID(),
     name,
