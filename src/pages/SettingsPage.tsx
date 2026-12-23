@@ -1,3 +1,4 @@
+import ChatThemeSettings from './settings/ChatThemeSettings'
 import WakeSettings from './settings/WakeSettings'
 import ServiceSettings from './settings/ServiceSettings'
 import WeatherSettings from './settings/WeatherSettings'
@@ -968,7 +969,10 @@ const SettingsPage = ({
       {header}
       <div className="settings-page app-shell__content">
 
-        {group === 'appearance' && <HomePage user={user} mode="appearance" />}
+        {group === 'appearance' && <>
+          <ChatThemeSettings key={user?.id ?? 'local'} userId={user?.id ?? 'local'} />
+          <HomePage user={user} mode="appearance" />
+        </>}
         {group === 'account' && <section className={sectionClass}>
           <ExportPage user={user} embedded />
         </section>}

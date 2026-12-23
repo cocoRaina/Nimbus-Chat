@@ -30,6 +30,7 @@
     "@capgo/capacitor-health": "^8.6.0",
     "@noble/ed25519": "^3.1.0",
     "@supabase/supabase-js": "^2.57.4",
+    "fflate": "0.8.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

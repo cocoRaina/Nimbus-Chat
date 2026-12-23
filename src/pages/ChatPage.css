@@ -2318,3 +2318,74 @@
   font-size: .85rem;
   color: var(--text-main, var(--ab-deep));
 }
+
+.chat-page.chat-theme-wallpaper::before {
+  opacity: 1;
+  background: var(--chat-theme-background, transparent) var(--chat-theme-wallpaper, none) center / cover;
+}
+
+.chat-theme-surface .message.in .theme-text-bubble {
+  --theme-bubble-text: var(--chat-theme-in-text, var(--bubble-in-text));
+  --theme-bubble-image: var(--chat-theme-in-image, none);
+  --theme-bubble-slice: var(--chat-theme-in-slice, 100%);
+  --theme-bubble-edges: var(--chat-theme-in-edges, 0);
+  --theme-bubble-padding: var(--chat-theme-in-padding, 10px 14px);
+  --theme-bubble-bg: var(--chat-theme-in-bg, var(--bubble-in-bg));
+  --theme-bubble-shadow: var(--chat-theme-in-shadow, 0 2px 6px rgba(42, 61, 82, 0.06));
+}
+
+.chat-theme-surface .message.out .theme-text-bubble {
+  --theme-bubble-text: var(--chat-theme-out-text, var(--bubble-out-text));
+  --theme-bubble-image: var(--chat-theme-out-image, none);
+  --theme-bubble-slice: var(--chat-theme-out-slice, 100%);
+  --theme-bubble-edges: var(--chat-theme-out-edges, 0);
+  --theme-bubble-padding: var(--chat-theme-out-padding, 10px 14px);
+  --theme-bubble-bg: var(--chat-theme-out-bg, var(--bubble-out-bg));
+  --theme-bubble-shadow: var(--chat-theme-out-shadow, 0 2px 6px rgba(42, 61, 82, 0.08));
+}
+
+.chat-theme-surface .message.in .theme-text-bubble + .theme-text-bubble,
+.chat-theme-surface .message.in.group-with-previous .theme-text-bubble {
+  --theme-bubble-image: var(--chat-theme-in-group-image, var(--chat-theme-in-image, none));
+  --theme-bubble-slice: var(--chat-theme-in-group-slice, var(--chat-theme-in-slice, 100%));
+  --theme-bubble-edges: var(--chat-theme-in-group-edges, var(--chat-theme-in-edges, 0));
+  --theme-bubble-padding: var(--chat-theme-in-group-padding, var(--chat-theme-in-padding, 10px 14px));
+  --theme-bubble-bg: var(--chat-theme-in-group-bg, var(--chat-theme-in-bg, var(--bubble-in-bg)));
+  --theme-bubble-shadow: var(--chat-theme-in-group-shadow, var(--chat-theme-in-shadow, 0 2px 6px rgba(42, 61, 82, 0.06)));
+}
+
+.chat-theme-surface .message.out .theme-text-bubble + .theme-text-bubble,
+.chat-theme-surface .message.out.group-with-previous .theme-text-bubble {
+  --theme-bubble-image: var(--chat-theme-out-group-image, var(--chat-theme-out-image, none));
+  --theme-bubble-slice: var(--chat-theme-out-group-slice, var(--chat-theme-out-slice, 100%));
+  --theme-bubble-edges: var(--chat-theme-out-group-edges, var(--chat-theme-out-edges, 0));
+  --theme-bubble-padding: var(--chat-theme-out-group-padding, var(--chat-theme-out-padding, 10px 14px));
+  --theme-bubble-bg: var(--chat-theme-out-group-bg, var(--chat-theme-out-bg, var(--bubble-out-bg)));
+  --theme-bubble-shadow: var(--chat-theme-out-group-shadow, var(--chat-theme-out-shadow, 0 2px 6px rgba(42, 61, 82, 0.08)));
+}
+
+.chat-theme-surface .message:is(.in, .out) .theme-text-bubble {
+  padding: var(--theme-bubble-padding);
+  color: var(--theme-bubble-text);
+  background: var(--theme-bubble-bg);
+  box-shadow: var(--theme-bubble-shadow);
+  border-image: var(--theme-bubble-image) var(--theme-bubble-slice) fill / var(--theme-bubble-edges) stretch;
+}
+
+.chat-theme-surface .theme-text-bubble .assistant-markdown,
+.chat-theme-surface .theme-text-bubble .assistant-markdown a { color: inherit; }
+
+.chat-theme-surface .composer-line-row {
+  background-color: var(--chat-theme-composer, rgba(255, 255, 255, 0.92));
+  background-image: var(--chat-theme-composer-image, none);
+  background-size: cover;
+  background-position: center;
+}
+
+.chat-theme-surface .composer-docked .composer-line-row { border-radius: 16px; }
+.chat-theme-surface .composer-line-input { color: var(--chat-theme-composer-text, var(--text-main)); }
+.chat-theme-surface .composer-line-row .composer-icon-btn { color: var(--chat-theme-composer-icon, var(--text-main)); }
+.chat-theme-surface .composer-send-btn:not(.composer-send-btn--stop):not(.composer-send-btn--recording) {
+  background: var(--chat-theme-send-color, var(--ab-grad));
+  color: var(--chat-theme-send-text, white);
+}

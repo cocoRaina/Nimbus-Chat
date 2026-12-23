@@ -1,7 +1,9 @@
 import { useModalBack } from '../navigation/useModalBack'
 import { getSavedChatDisplayLimit, useChatScroll } from '../chat/useChatScroll'
 import { DirectoryRow } from '../components/DirectoryRow'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useChatThemes } from '../hooks/useChatThemes'
+import { chatThemeStyle } from '../storage/chatThemes'
 import { saveMemoryBookmark } from '../storage/memoryBookmarks'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -432,13 +434,14 @@ const MessageRow = memo(function MessageRow({
         const isFirst = chunkIdx === 0
         const isImageRow = seg.type === 'images'
         const isFileRow = seg.type === 'files'
+        const textBubble = seg.type === 'text'
         const attachmentRows = Number(images.length > 0) + Number(files.length > 0)
         const hasRecordings = chunkIdx === attachmentRows && recordings.length > 0
         const chunk = seg.text
         return (
           <div
             key={`${message.id}-${chunkIdx}`}
-            className={`bubble ${displaySegments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''} ${isImageRow ? 'bubble-images' : ''}`}
+            className={`bubble ${displaySegments.length > 1 ? 'bubble-stacked' : ''} ${seg.type === 'sticker' ? 'is-sticker' : ''} ${isImageRow ? 'bubble-images' : ''} ${textBubble ? 'theme-text-bubble' : ''}`}
             onPointerDown={(event) => onStartLongPress(event, message.id)}
             onPointerUp={onCancelLongPress}
             onPointerLeave={onCancelLongPress}
@@ -833,6 +836,10 @@ const ChatPage = ({
     return set
   }, [messages])
   // 氛围偏好：聊天壁纸 + 消息音效（storage/chatFeel.ts，localStorage 持久化）。
+  const navigate = useNavigate()
+  const { active: chatTheme } = useChatThemes(user?.id ?? 'local')
+  const themeStyle = useMemo(() => chatThemeStyle(chatTheme), [chatTheme])
+  const themedWallpaper = Boolean(chatTheme?.wallpaper || chatTheme?.background)
   const [wallpaper, setWallpaperState] = useState<WallpaperId>(() => getWallpaper())
   const [soundEnabled, setSoundEnabledState] = useState(() => getSoundEnabled())
   const cycleWallpaper = useCallback(() => {
@@ -2017,8 +2024,8 @@ const ChatPage = ({
   const composerDocked = showStickerTray || openAttachMenu
   return (
     <div
-      className={`chat-page ${WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? ''}${composerDocked ? ' has-panel' : ''}`}
-      style={{ '--composer-h': `${composerHeight}px` } as CSSProperties}
+      className={`chat-page ${themedWallpaper ? 'chat-theme-wallpaper' : WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? ''}${chatTheme ? ' chat-theme-surface' : ''}${composerDocked ? ' has-panel' : ''}`}
+      style={{ ...themeStyle, '--composer-h': `${composerHeight}px` } as CSSProperties}
     >
       <header className="chat-header top-nav app-shell__header">
         <button
@@ -2205,9 +2212,13 @@ const ChatPage = ({
                     />
                     <span>🔥 缓存保活</span>
                   </label>
-                  <button type="button" onClick={cycleWallpaper}>
-                    🎨 聊天背景：{WALLPAPERS.find((w) => w.id === wallpaper)?.label}
-                  </button>
+                  {themedWallpaper ? (
+                    <button type="button" onClick={() => navigate('/settings/group/appearance')}>聊天主题设置</button>
+                  ) : (
+                    <button type="button" onClick={cycleWallpaper}>
+                      🎨 聊天背景：{WALLPAPERS.find((w) => w.id === wallpaper)?.label}
+                    </button>
+                  )}
                   <label className="header-menu-toggle">
                     <input
                       type="checkbox"
@@ -2725,7 +2736,7 @@ const ChatPage = ({
               <div className="msg-menu-scrim" onClick={() => setOpenActionsId(null)} />
               {liftedBubbleRef.current ? (
                 <div
-                  className="msg-menu-clone"
+                  className={`msg-menu-clone${chatTheme ? ' chat-theme-surface' : ''}`}
                   aria-hidden="true"
                   style={{
                     top: liftedBubbleRef.current.rect.top,
@@ -2744,6 +2755,13 @@ const ChatPage = ({
                       clone.style.margin = '0'
                       clone.style.width = '100%'
                       clone.style.maxWidth = 'none'
+                      if (chatTheme && src.classList.contains('theme-text-bubble')) {
+                        const appearance = getComputedStyle(src)
+                        clone.style.borderImage = appearance.borderImage
+                        clone.style.background = appearance.background
+                        clone.style.color = appearance.color
+                        clone.style.padding = appearance.padding
+                      }
                       node.appendChild(clone)
                     }
                   }}
