@@ -24,6 +24,7 @@ export function buildToolResult(
     const { name } = args as { name?: unknown }
     args = { name }
   }
+  if (call.function.name === 'set_essay_lock') args = {}
   try { result = JSON.parse(content) } catch { /* keep string */ }
 
   return {

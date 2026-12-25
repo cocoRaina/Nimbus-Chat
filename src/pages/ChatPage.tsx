@@ -404,7 +404,7 @@ const MessageRow = memo(function MessageRow({
   const hasExtras =
     !!reasoningText ||
     (message.meta?.tool_calls?.length ?? 0) > 0 ||
-    (message.meta?.flow?.length ?? 0) > 0 ||
+    message.meta?.flow?.some((event) => event.type === 'thinking' && event.content.trim()) ||
     (message.meta?.attachments?.length ?? 0) > 0 ||
     !!dialReason ||
     !!dndMark
@@ -819,7 +819,7 @@ const ChatPage = ({
       } else {
         const emoji = extractReaction(m.content)
         const targetId = (m.meta?.reactTo?.id ? rowIdByKey.get(m.meta.reactTo.id) : undefined) ?? lastUserId
-        if (emoji && targetId) map.set(targetId, emoji)
+        if (emoji && targetId && !m.meta?.streaming) map.set(targetId, emoji)
         if (stripReactionTokens(m.content).trim()) lastAssistantId = m.id
       }
     }
@@ -2315,6 +2315,8 @@ const ChatPage = ({
             if (
               message.role === 'assistant' &&
               !message.content?.trim() &&
+              !message.meta?.tool_calls?.length &&
+              !message.meta?.flow?.some((event) => event.type === 'thinking' && event.content.trim()) &&
               (message.meta?.streaming ||
                 message.pending ||
                 (isStreaming && index === displayedMessages.length - 1))

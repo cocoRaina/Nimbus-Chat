@@ -1,3 +1,4 @@
+import type { ChatMessage } from '../types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BackgroundChatContext } from './backgroundChatContext'
 import { supabase } from '../supabase/client'
@@ -12,6 +13,11 @@ export type BackgroundChatJob = {
   status: 'queued' | 'running' | 'done' | 'cancelled' | 'interrupted' | 'timed_out' | 'error'
   error?: string
   messageId?: string
+  replyId?: string
+  draftText?: string
+  displayTime?: string
+  toolEvents?: NonNullable<ChatMessage['meta']>['tool_calls']
+  flow?: NonNullable<ChatMessage['meta']>['flow']
 }
 
 type Turn = {
@@ -76,7 +82,15 @@ export function useBackgroundChat(userId: string | undefined) {
     // Remember acknowledgements across app restarts. Losing the connection
     // afterwards does not make an already-accepted task safe to replay.
     try { localStorage.setItem(acceptedKey(owner), JSON.stringify(jobs.filter(isPending))) } catch { /* usable in memory */ }
-    const next = { owner, jobs, unconfirmed: readOutbox(owner) }
+    const previous = stateRef.current.owner === owner ? stateRef.current.jobs : []
+    const next = { owner, jobs: jobs.map((job) => {
+      if (job.status !== 'done') return job
+      const last = previous.find((item) => item.id === job.id)
+      return last?.draftText !== undefined ? {
+        ...job, draftText: last.draftText, displayTime: last.displayTime,
+        toolEvents: last.toolEvents, flow: last.flow,
+      } : job
+    }), unconfirmed: readOutbox(owner) }
     stateRef.current = next
     setState(next)
   }, [])
@@ -117,8 +131,12 @@ export function useBackgroundChat(userId: string | undefined) {
     if (!userId || (!enabled && !readAccepted(userId).length && !readOutbox(userId).length)) return
     let live = true
     let polling = false
+    let lastChecked = 0
     const refresh = async () => {
       if (!live || polling || document.visibilityState === 'hidden') return
+      const running = stateRef.current.jobs.some(isPending) || readOutbox(userId).length > 0
+      if (!running && Date.now() - lastChecked < 4500) return
+      lastChecked = Date.now()
       polling = true
       try {
         const before = stateRef.current
@@ -146,7 +164,7 @@ export function useBackgroundChat(userId: string | undefined) {
     // Defer initial state publication so the effect remains a subscription.
     queueMicrotask(() => { if (live) publish(userId, initial) })
     void refresh()
-    const timer = window.setInterval(() => void refresh(), 5000)
+    const timer = window.setInterval(() => void refresh(), 1250)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       live = false
@@ -198,5 +216,15 @@ export function useBackgroundChat(userId: string | undefined) {
 
   const jobs = state.owner === userId ? state.jobs : []
   const unconfirmed = state.owner === userId ? state.unconfirmed : []
-  return { jobs, unconfirmed, submit, cancel, hasPending }
+  const drafts: ChatMessage[] = jobs.flatMap((job) => {
+    if ((job.status !== 'running' && job.status !== 'done') || !job.replyId ||
+      (!job.draftText && !job.toolEvents?.length && !job.flow?.length)) return []
+    const displayTime = job.displayTime ?? job.createdAt
+    return [{
+      id: job.replyId, sessionId: job.sessionId, clientId: job.replyId, role: 'assistant',
+      content: job.draftText ?? '', createdAt: displayTime, clientCreatedAt: displayTime,
+      pending: true, meta: { streaming: true, tool_calls: job.toolEvents, flow: job.flow },
+    }]
+  })
+  return { jobs, drafts, unconfirmed, submit, cancel, hasPending }
 }

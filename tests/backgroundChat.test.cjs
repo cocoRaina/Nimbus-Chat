@@ -154,7 +154,9 @@ test('real Pi runtime replays a tool result and returns streamed text plus cache
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => { server.closeAllConnections(); server.close() })
+  const snapshots = []
   const reply = await runPiChat({
+    onProgress: (snapshot) => snapshots.push({ ...snapshot, flow: [...snapshot.flow] }),
     route: { provider: 'relay', format: 'openai', model: 'test-model', baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', apiKey: 'test-key' },
     sessionId: 'test-session', systemPrompt: '用户写的人设', history: [], input: '试一下后台工具',
     tools: [{ name: 'demo', label: 'demo', description: 'A test tool', parameters: { type: 'object', properties: {} },
@@ -167,6 +169,8 @@ test('real Pi runtime replays a tool result and returns streamed text plus cache
   assert.ok(requests[1].messages.some((message) => message.role === 'tool' && message.content.includes('工具执行完成')))
   assert.equal(reply.content, '后台回复完成')
   assert.equal(reply.usage.cacheRead, 50)
+  assert.ok(snapshots.some(({ draftText }) => draftText.includes('后台回复完成')))
+  assert.deepEqual(reply.flow, [{ type: 'tool', index: 0 }, { type: 'text', content: '后台回复完成' }])
 })
 
 test('Pi transport accepts native Claude and Gemini response streams', async (t) => {
@@ -344,4 +348,85 @@ test('background mood uses foreground deltas and records owner state plus histor
   assert.deepEqual(writes.map(({ table }) => table), ['mood_state', 'mood_history'])
   assert.equal(writes[1].row.user_id, owner)
   assert.equal(writes[1].row.nian, 12)
+})
+
+test('late cloud rows put a batch reply after every user row', () => {
+  const { getBatchReplyTime } = require('../vps/backgroundChat')
+  const time = (ms) => new Date(Date.UTC(2026, 11, 25) + ms).toISOString()
+  assert.equal(getBatchReplyTime({ createdAt: time(10) }, [
+    { created_at: time(30) }, { created_at: time(25) },
+  ]), time(31))
+  assert.equal(getBatchReplyTime({ createdAt: time(30) }, [{ created_at: 'invalid' }]), time(31))
+})
+
+test('draft and tool status are visible only to the active job owner and never written to disk', async (t) => {
+  const stateFile = fixture(t)
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const queue = createBackgroundChatQueue({
+    stateFile,
+    execute: async (job, _signal, _finish, progress) => {
+      progress({ draftText: '一小段草稿', toolEvents: [{ name: 'list_memories' }] })
+      await gate
+      return { messageId: job.replyId }
+    },
+  })
+  const job = queue.enqueue('owner', { id: randomUUID(), sessionId: randomUUID() }).job
+  await waitFor(() => queue.read('owner', job.id)?.draftText)
+  assert.equal(queue.list('owner')[0].draftText, '一小段草稿')
+  assert.equal(queue.read('owner', job.id).toolEvents[0].name, 'list_memories')
+  assert.equal(queue.read('other', job.id), null)
+  assert.doesNotMatch(fs.readFileSync(stateFile, 'utf8'), /草稿|list_memories/)
+  release()
+  const done = await waitFor(() => {
+    const item = queue.read('owner', job.id)
+    return item.status === 'done' && item
+  })
+  assert.equal(done.messageId, job.replyId)
+  assert.equal(done.draftText, undefined)
+})
+
+test('headless companion tools use the authenticated client and omit device-only tools', async () => {
+  const { createPiChatTools } = await import('../vps/piChatTools.mjs')
+  const calls = []
+  const events = []
+  const userId = randomUUID()
+  const userDb = {
+    storage: { from: () => ({}) },
+    from(table) {
+      calls.push(['table', table])
+      return {
+        update(patch) { calls.push(['update', patch]); return this },
+        eq(key, value) { calls.push(['eq', key, value]); return this },
+        select() { return this },
+        async single() { return { data: { user_id: userId } } },
+      }
+    },
+    async rpc(name, args) { calls.push(['rpc', name, args]); return { data: true } },
+    functions: { async invoke(name, opts) { calls.push(['edge', name, opts.body]); return { data: { items: [] } } } },
+  }
+  const tools = createPiChatTools({
+    db: new Proxy({}, { get() { throw new Error('service client must not be used by these tools') } }),
+    userDb, userId, sessionId: randomUUID(), model: 'test-model', events, files: [],
+  })
+  const names = new Set(tools.map((tool) => tool.name))
+  for (const name of [
+    'add_memory', 'manage_memory', 'list_memories', 'garden_memories', 'check_memory_health', 'memory_bookmark',
+    'search_handoff', 'write_handoff_letter', 'write_diary', 'add_timeline_event', 'search_4o_archive',
+    'get_health_status', 'log_health', 'log_period', 'delete_period',
+    'post_moment', 'browse_moments', 'reply_moment', 'write_essay', 'read_essays', 'set_essay_lock',
+    'browse_album', 'list_photos', 'save_to_album', 'web_search', 'web_fetch', 'search_stickers',
+  ]) assert.ok(names.has(name), name)
+  for (const name of ['get_device_state', 'play_music', 'control_media', 'get_now_playing', 'schedule_call']) {
+    assert.equal(names.has(name), false, name)
+  }
+  const use = (name, args) => tools.find((tool) => tool.name === name).execute('test-id', args, new AbortController().signal)
+  await use('search_handoff', { query: '昨天', count: 2 })
+  await use('manage_memory', { action: 'archive', id: '7', source: 'memory' })
+  const lock = await use('set_essay_lock', { code: '4321' })
+  assert.deepEqual(calls[0], ['edge', 'search_handoff', { query: '昨天', count: 2 }])
+  assert.deepEqual(calls[1], ['rpc', 'archive_memory', { p_id: 7 }])
+  assert.deepEqual(calls.at(-1), ['eq', 'user_id', userId])
+  assert.doesNotMatch(JSON.stringify({ events, lock }), /4321/)
+  assert.ok(events.every((event) => typeof event.duration_ms === 'number' && event.timestamp))
 })

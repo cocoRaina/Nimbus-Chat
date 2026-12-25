@@ -2,6 +2,9 @@ const { createClient } = require('@supabase/supabase-js')
 const { createBackgroundChatQueue } = require('./backgroundChatQueue')
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+function getBatchReplyTime(job, batch) {
+  return new Date(Math.max(Date.parse(job.createdAt), ...batch.map((row) => Date.parse(row.created_at) || 0)) + 1).toISOString()
+}
 const messageColumns = 'id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta'
 
 function routeBase(value) {
@@ -121,7 +124,7 @@ function mountBackgroundChat(app, { authenticate, stateFile, review, env = proce
         .eq('user_id', job.userId).eq('session_id', job.sessionId).abortSignal(signal).maybeSingle())
       return reply ? { messageId: reply.id } : null
     },
-    async execute(job, signal, beginFinishing) {
+    async execute(job, signal, beginFinishing, updateProgress) {
       const { userId, sessionId, payload } = job
       try {
         const route = selectPiChatRoute(payload.selection, env)
@@ -186,17 +189,47 @@ function mountBackgroundChat(app, { authenticate, stateFile, review, env = proce
           }
         }
 
-        const [{ runPiChat }, { createPiChatTools }] = await Promise.all([import('./piChatModel.mjs'), import('./piChatTools.mjs')])
+        const [{ runPiChat }, { createPiChatTools }, { processAssistantReply }, { isUserReactionMessage }] = await Promise.all([
+          import('./piChatModel.mjs'), import('./piChatTools.mjs'), import('../src/chat/replyText.ts'), import('../src/storage/reactions.ts'),
+        ])
+        const replyTime = getBatchReplyTime(job, batch)
+        const batchTime = Date.parse(lastUser.client_created_at ?? lastUser.created_at)
+        const displayTime = Number.isFinite(batchTime) ? new Date(batchTime + 1).toISOString() : replyTime
+        const cleanDraft = (value) => processAssistantReply(value, false).content
+        const cleanFlow = (flow) => flow.flatMap((event) => {
+          if (event.type !== 'text') return [event]
+          const content = cleanDraft(event.content)
+          return content ? [{ ...event, content }] : []
+        })
+        let latestProgress = { draftText: '', flow: [] }
+        const publish = () => updateProgress({
+          draftText: cleanDraft(latestProgress.draftText).slice(0, 48000),
+          flow: cleanFlow(latestProgress.flow), toolEvents: [...events], displayTime,
+        })
         const files = []
         const events = []
+        const token = edgeTokens.get(job.id)
+        const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY
+        const userDb = token && publicKey ? makeDb(env.SUPABASE_URL, publicKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: { Authorization: 'Bearer ' + token },
+            fetch: (input, init) => fetch(input, { ...init, signal: init?.signal
+              ? AbortSignal.any([signal, init.signal]) : signal }),
+          },
+        }) : null
         const tools = createPiChatTools({
-          db, userId, sessionId, review, reviewAllowed: payload.reviewAllowed, jobId: job.id,
-          authToken: () => edgeTokens.get(job.id), files, events,
+          db, userDb, userId, sessionId, review, reviewAllowed: payload.reviewAllowed, jobId: job.id,
+          batch, model: route.model, files, events, onToolProgress: publish,
         })
         const completion = await runPiChat({
           route, sessionId, systemPrompt: context.systemPrompt,
           history: context.history.map((message, index) => ({ ...message, timestamp: message.timestamp ?? index + 1 })),
           input: context.input, tools, signal,
+          onProgress(progress) {
+            latestProgress = progress
+            publish()
+          },
           settings: {
             reasoning: payload.reasoning, temperature: context.temperature,
             maxTokens: Math.max(1, Math.min(65536, context.maxTokens)),
@@ -206,9 +239,6 @@ function mountBackgroundChat(app, { authenticate, stateFile, review, env = proce
           },
         })
         signal.throwIfAborted()
-        const [{ processAssistantReply }, { isUserReactionMessage }] = await Promise.all([
-          import('../src/chat/replyText.ts'), import('../src/storage/reactions.ts'),
-        ])
         const reply = processAssistantReply(completion.content, context.moodEnabled)
         let reactionTarget = reply.reaction && [...batch].reverse().find((row) =>
           row.content.trim() && !isUserReactionMessage(row.content))
@@ -221,14 +251,11 @@ function mountBackgroundChat(app, { authenticate, stateFile, review, env = proce
         }
         signal.throwIfAborted()
         beginFinishing()
-        const replyTime = new Date(Date.parse(job.createdAt) + 1).toISOString()
-        const batchTime = Date.parse(lastUser.client_created_at ?? lastUser.created_at)
-        const displayTime = Number.isFinite(batchTime) ? new Date(batchTime + 1).toISOString() : replyTime
         await putMessage({
           id: job.replyId, user_id: userId, session_id: sessionId, role: 'assistant',
           content: reply.content, created_at: replyTime, client_created_at: displayTime, client_id: job.replyId,
           meta: {
-            model: route.model, tool_calls: events, flow: events.map((_, index) => ({ type: 'tool', index })),
+            model: route.model, tool_calls: events, flow: cleanFlow(completion.flow),
             ...(reactionTarget ? { reactTo: { id: reactionTarget.client_id ?? reactionTarget.id } } : {}),
             ...(files.length ? { attachments: files } : {}),
           },
@@ -282,6 +309,11 @@ function mountBackgroundChat(app, { authenticate, stateFile, review, env = proce
   app.get('/api/background-chat/jobs', authenticate, authorize, (req, res) => {
     res.json({ ok: true, jobs: queue.list(req.backgroundChatUser) })
   })
+  app.get('/api/background-chat/jobs/:id', authenticate, authorize, (req, res) => {
+    const job = queue.read(req.backgroundChatUser, req.params.id)
+    if (!job) return res.status(404).json({ ok: false, code: 'unknown_job' })
+    res.json({ ok: true, job })
+  })
   app.post('/api/background-chat/jobs/:id/cancel', authenticate, authorize, (req, res) => {
     try {
       const job = queue.cancel(req.backgroundChatUser, req.params.id)
@@ -308,4 +340,4 @@ async function persistBackgroundMood(db, userId, assessment) {
   return row
 }
 
-module.exports = { mountBackgroundChat, selectPiChatRoute, requestPayload, persistBackgroundMood }
+module.exports = { mountBackgroundChat, selectPiChatRoute, requestPayload, persistBackgroundMood, getBatchReplyTime }

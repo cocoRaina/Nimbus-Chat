@@ -16,7 +16,7 @@ const providerText = (content) => (content ?? [])
   .map((block) => block.text)
   .join('')
 
-export async function runPiChat({ route, sessionId, systemPrompt, history, input, tools, signal, settings }) {
+export async function runPiChat({ route, sessionId, systemPrompt, history, input, tools, signal, settings, onProgress = () => {} }) {
   const [api, makeApi] = apis[route.format]
   const provider = route.provider === 'openrouter' ? 'openrouter' : 'nimbus-relay'
   const model = {
@@ -58,12 +58,29 @@ export async function runPiChat({ route, sessionId, systemPrompt, history, input
   })
   let rounds = 0
   const text = []
+  const flow = []
+  let toolIndex = 0
   const collectedUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   agent.subscribe((event) => {
     if (event.type === 'turn_start' && ++rounds > 8) agent.abort()
+    if (event.type === 'message_update' && event.message.role === 'assistant' &&
+      event.assistantMessageEvent.type === 'text_delta') {
+      onProgress({ draftText: [...text, providerText(event.message.content)].filter(Boolean).join('\n\n'), flow })
+    }
+    if (event.type === 'tool_execution_end' && tools.some((tool) => tool.name === event.toolName)) {
+      flow.push({ type: 'tool', index: toolIndex++ })
+      onProgress({ draftText: text.join('\n\n'), flow })
+    }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
+      const thinking = (event.message.content ?? []).filter((block) => block.type === 'thinking')
+        .map((block) => block.thinking).join('\n')
+      if (thinking) flow.push({ type: 'thinking', content: thinking })
       const reply = providerText(event.message.content)
-      if (reply) text.push(reply)
+      if (reply) {
+        text.push(reply)
+        flow.push({ type: 'text', content: reply })
+      }
+      onProgress({ draftText: text.join('\n\n'), flow })
       for (const key of Object.keys(collectedUsage)) collectedUsage[key] += Number(event.message.usage?.[key]) || 0
     }
   })
@@ -78,7 +95,7 @@ export async function runPiChat({ route, sessionId, systemPrompt, history, input
       ['error', 'aborted', 'toolUse'].includes(finalMessage.stopReason) || !text.join('').trim()) {
       throw new Error('Pi background chat did not finish')
     }
-    return { content: text.join('\n\n').trim(), usage: collectedUsage }
+    return { content: text.join('\n\n').trim(), usage: collectedUsage, flow }
   } finally {
     signal.removeEventListener('abort', abort)
   }

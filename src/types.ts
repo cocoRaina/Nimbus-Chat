@@ -86,6 +86,7 @@ export type ChatMessage = {
     // messages that carry it replay differently, so old history is untouched.
     toolDigest?: string
     flow?: Array<
+      | { type: 'text'; content: string }
       | { type: 'thinking'; content: string }
       | { type: 'tool'; index: number }
     >

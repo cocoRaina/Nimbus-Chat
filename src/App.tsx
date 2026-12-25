@@ -1326,10 +1326,21 @@ const App = () => {
     armBatchTimer, cancelBatchTimer,
   })
 
-  const newestCompletedBackgroundId = backgroundChat.jobs.filter((job) => job.status === 'done').at(-1)?.id
+  const latestCompletedBackground = backgroundChat.jobs.filter((job) => job.status === 'done').at(-1)
+  const newestCompletedBackgroundId = latestCompletedBackground?.id
+  const completedBackgroundSession = latestCompletedBackground?.sessionId
   useEffect(() => {
-    if (user && newestCompletedBackgroundId) void loadRemoteMood(user.id)
-  }, [user, newestCompletedBackgroundId])
+    if (!user || !newestCompletedBackgroundId || !completedBackgroundSession) return
+    void loadRemoteMood(user.id)
+    const revision = historyRevisionRef.current
+    let current = true
+    void fetchSessionRecentMessages(completedBackgroundSession, 20).then((recent) => {
+      if (!current || revision !== historyRevisionRef.current) return
+      const merged = mergeMessages(messagesRef.current, recent)
+      if (merged !== messagesRef.current) applySnapshot(sessionsRef.current, merged)
+    }).catch(() => {})
+    return () => { current = false }
+  }, [user, newestCompletedBackgroundId, completedBackgroundSession, applySnapshot])
 
   const activeBackgroundJob = backgroundChat.jobs.find((job) =>
     job.sessionId === activeChatSessionId && (job.status === 'running' || job.status === 'queued'),
@@ -1795,6 +1806,7 @@ const App = () => {
                 isStreaming={isStreaming}
                 onStopStreaming={handleStopStreaming}
                 backgroundJobText={backgroundJobText}
+                backgroundDrafts={backgroundChat.drafts}
                 onStopBackgroundReply={stopBackgroundReply}
                 onComposerActivity={notifyComposerActivity}
                 onOpenDrawer={() => setDrawerOpen(true)}
@@ -2038,6 +2050,7 @@ const ChatRoute = ({
   isStreaming,
   onStopStreaming,
   backgroundJobText,
+  backgroundDrafts,
   onStopBackgroundReply,
   onComposerActivity,
   onOpenDrawer,
@@ -2082,6 +2095,7 @@ const ChatRoute = ({
   isStreaming: boolean
   onStopStreaming: () => void
   backgroundJobText?: string
+  backgroundDrafts: ChatMessage[]
   onStopBackgroundReply?: () => void
   onComposerActivity: () => void
   onOpenDrawer: () => void
@@ -2262,7 +2276,11 @@ const ChatRoute = ({
       <ChatPage
         key={activeSession.id}
         session={activeSession}
-        messages={activeMessages}
+        messages={mergeMessages(activeMessages, backgroundDrafts.filter((draft) =>
+          draft.sessionId === activeSession.id && !activeMessages.some((message) =>
+            message.id === draft.id || (message.clientId && message.clientId === draft.clientId),
+          ),
+        ))}
         onLoadHistory={user ? loadHistory : undefined}
         onOpenDrawer={onOpenDrawer}
         onSendMessage={(text, options) => onSendMessage(activeSession.id, text, options)}

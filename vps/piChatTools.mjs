@@ -1,30 +1,58 @@
+import { executeCompanionTool } from '../src/chat/executeCompanionTool.ts'
+import { executeReadTool } from '../src/chat/executeReadTool.ts'
+import { buildToolResult } from '../src/chat/toolResult.ts'
+import { createPiCompanionStorage } from './piCompanionStorage.mjs'
 import { createChatFile, maxChatFiles } from '../src/chat/chatFiles.ts'
 import {
   TOOL_MANAGE_CHECKLIST, TOOL_SEARCH_MEMORY, TOOL_SEARCH_CHAT_HISTORY,
   TOOL_WRITE_CHAT_FILE, TOOL_PI_REVIEW, TOOL_SCHEDULE_PROACTIVE,
+  TOOL_ADD_MEMORY, TOOL_MANAGE_MEMORY, TOOL_LIST_MEMORIES, TOOL_GARDEN_MEMORIES, TOOL_CHECK_MEMORY_HEALTH,
+  TOOL_MEMORY_BOOKMARK, TOOL_SEARCH_HANDOFF, TOOL_WRITE_LETTER, TOOL_WRITE_DIARY, TOOL_ADD_TIMELINE, TOOL_SEARCH_4O_ARCHIVE,
+  TOOL_GET_HEALTH_STATUS, TOOL_LOG_HEALTH, TOOL_LOG_PERIOD, TOOL_DELETE_PERIOD,
+  TOOL_POST_MOMENT, TOOL_BROWSE_MOMENTS, TOOL_REPLY_MOMENT, TOOL_WRITE_ESSAY, TOOL_READ_ESSAYS, TOOL_SET_ESSAY_LOCK,
+  TOOL_BROWSE_ALBUM, TOOL_LIST_PHOTOS, TOOL_SAVE_TO_ALBUM, TOOL_WEB_SEARCH, TOOL_WEB_FETCH, TOOL_SEARCH_STICKERS,
 } from '../src/tools/definitions.ts'
 
 const memoColumns = 'id,text,done'
 const text = (value, max = 800) => typeof value === 'string' ? value.trim().slice(0, max) : ''
-const answer = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data).slice(0, 18000) }], details: {} })
+const cloudReads = [TOOL_SEARCH_HANDOFF, TOOL_WEB_SEARCH, TOOL_WEB_FETCH, TOOL_SEARCH_STICKERS]
+const companionSchemas = [
+  TOOL_ADD_MEMORY, TOOL_MANAGE_MEMORY, TOOL_LIST_MEMORIES, TOOL_GARDEN_MEMORIES, TOOL_CHECK_MEMORY_HEALTH,
+  TOOL_MEMORY_BOOKMARK, TOOL_WRITE_LETTER, TOOL_WRITE_DIARY, TOOL_ADD_TIMELINE, TOOL_SEARCH_4O_ARCHIVE,
+  TOOL_GET_HEALTH_STATUS, TOOL_LOG_HEALTH, TOOL_LOG_PERIOD, TOOL_DELETE_PERIOD,
+  TOOL_POST_MOMENT, TOOL_BROWSE_MOMENTS, TOOL_REPLY_MOMENT, TOOL_WRITE_ESSAY, TOOL_READ_ESSAYS, TOOL_SET_ESSAY_LOCK,
+  TOOL_BROWSE_ALBUM, TOOL_LIST_PHOTOS, TOOL_SAVE_TO_ALBUM,
+]
 const rows = ({ data, error }) => {
   if (error) throw new Error('云端工具请求失败。')
   return data
 }
 
-export function createPiChatTools({ db, userId, sessionId, review, reviewAllowed, jobId, authToken, files, events }) {
+export function createPiChatTools({
+  db, userDb, userId, sessionId, review, reviewAllowed, jobId, files, events, model,
+  batch = [], onToolProgress = () => {},
+}) {
   function tool({ function: schema }, execute) {
     return {
       name: schema.name, label: schema.name, description: schema.description, parameters: schema.parameters,
       async execute(toolCallId, params, signal) {
         signal?.throwIfAborted()
+        const started = Date.now()
+        const reportArgs = schema.name === 'set_essay_lock' ? {} : params
+        const call = { id: toolCallId, function: { name: schema.name, arguments: JSON.stringify(reportArgs) } }
+        const index = events.push(buildToolResult(call, '{"status":"running"}', started).record) - 1
+        onToolProgress()
         try {
           const result = await execute(params, signal, toolCallId)
-          events.push({ name: schema.name, args: params, result })
-          return answer(result)
-        } catch (error) {
-          events.push({ name: schema.name, args: params, result: { error: error.message } })
-          throw error
+          const report = buildToolResult(call, JSON.stringify(result), started)
+          events[index] = report.record
+          return { content: [{ type: 'text', text: report.message.content }], details: {} }
+        } catch {
+          const failure = '这项工具暂时执行失败。'
+          events[index] = buildToolResult(call, JSON.stringify({ error: failure }), started).record
+          throw new Error(failure)
+        } finally {
+          onToolProgress()
         }
       },
     }
@@ -56,11 +84,8 @@ export function createPiChatTools({ db, userId, sessionId, review, reviewAllowed
   })
 
   const memory = tool(TOOL_SEARCH_MEMORY, async (args, signal) => {
-    const token = authToken()
-    if (token) {
-      const response = await db.functions.invoke('search_memory', {
-        headers: { Authorization: 'Bearer ' + token }, body: args, signal,
-      })
+    if (userDb) {
+      const response = await userDb.functions.invoke('search_memory', { body: args, signal })
       if (!response.error) return response.data ?? {}
       signal?.throwIfAborted()
     }
@@ -122,6 +147,34 @@ export function createPiChatTools({ db, userId, sessionId, review, reviewAllowed
   })
 
   const tools = [memo, memory, searchChat, writeFile, schedule]
+  if (userDb) {
+    const storage = createPiCompanionStorage(userDb, userId)
+    for (const schema of cloudReads) {
+      tools.push(tool(schema, async (args) => JSON.parse(
+        await executeReadTool(userDb, { name: schema.function.name, arguments: JSON.stringify(args) }, () => {}) ?? '{}',
+      )))
+    }
+    for (const schema of companionSchemas) {
+      tools.push(tool(schema, async (args, signal, toolCallId) => {
+        const name = schema.function.name
+        let messages = batch
+        if (name === 'save_to_album') {
+          const history = rows(await userDb.from('messages').select('id,session_id,role,content,meta')
+            .eq('session_id', sessionId).eq('user_id', userId)
+            .order('created_at', { ascending: false }).limit(80).abortSignal(signal))
+          messages = history.reverse()
+        }
+        const result = await executeCompanionTool({
+          id: toolCallId, type: 'function', function: { name, arguments: JSON.stringify(args) },
+        }, {
+          ...storage, supabase: userDb, user: { id: userId }, sessionId, actualModel: model,
+          messagesRef: { current: messages.map((row) => ({ ...row, sessionId: row.session_id })) },
+          setToolStatus: () => {}, onPeriodChange: () => {},
+        })
+        return JSON.parse(result ?? '{}')
+      }))
+    }
+  }
   if (review && reviewAllowed) tools.push(tool(TOOL_PI_REVIEW, async (args, _signal, toolCallId) => {
     if (args.action === 'start') return review.start(args.task, jobId + ':' + toolCallId).body
     if (args.action === 'status') return review.read(args.id) ?? { ok: false, error: '找不到检查任务。' }

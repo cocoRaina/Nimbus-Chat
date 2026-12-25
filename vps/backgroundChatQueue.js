@@ -34,7 +34,8 @@ function createBackgroundChatQueue({ stateFile, execute, reconcile, onError = co
   }
 
   function publicJob({ payload: _payload, userId: _userId, ...job }) {
-    return job
+    return active?.id === job.id && job.status === 'running' && active.progress
+      ? { ...job, ...active.progress } : job
   }
 
   async function drain() {
@@ -58,6 +59,8 @@ function createBackgroundChatQueue({ stateFile, execute, reconcile, onError = co
           active.finishing = true
           // Once the final database write starts, cancellation must not claim it was stopped.
           clearTimeout(timer)
+        }, (progress) => {
+          if (active?.id === task.id && !controller.signal.aborted) active.progress = progress
         })
         settle(task.id, { status: 'done', ...result })
       }
@@ -103,6 +106,10 @@ function createBackgroundChatQueue({ stateFile, execute, reconcile, onError = co
       save([...jobs, job])
       setImmediate(() => void drain())
       return { code: 202, job: publicJob(job) }
+    },
+    read(userId, id) {
+      const job = jobs.find((item) => item.userId === userId && item.id === id)
+      return job ? publicJob(job) : null
     },
     list(userId) { return jobs.filter((job) => job.userId === userId).map(publicJob) },
     cancel(userId, id) {
