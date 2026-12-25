@@ -42,3 +42,4 @@ vps/mcp-servers.json
 vps/vapid.json
 vps/push_subscriptions.json
 vps/task-logs/
+vps/pi-review-jobs/

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured } from '../../storage/vpsConfig'
+import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured, isPiReviewEnabled, setPiReviewEnabled } from '../../storage/vpsConfig'
 import { isPushSupported, isPushSubscribed, subscribePush, unsubscribePush } from '../../storage/webPush'
 
 export default function ServiceSettings({ className, title }: { className: string; title?: string }) {
   const [vpsUrl, setVpsUrl] = useState(() => getVpsUrl())
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
+  const [piReviewEnabled, setPiReview] = useState(isPiReviewEnabled)
   const [pushEnabled, setPushEnabled] = useState(() => isPushSubscribed())
   const [pushBusy, setPushBusy] = useState(false)
 
@@ -50,6 +51,8 @@ export default function ServiceSettings({ className, title }: { className: strin
             onClick={() => {
               saveVpsUrl('')
               saveVpsApiKey('')
+              setPiReviewEnabled(false)
+              setPiReview(false)
               setVpsUrl('')
               setVpsApiKey('')
               setVpsSaved(false)
@@ -59,6 +62,17 @@ export default function ServiceSettings({ className, title }: { className: strin
           </button>
           {vpsSaved ? <span className="system-prompt-status">已保存</span> : null}
         </div>
+
+        {isVpsConfigured() && (
+          <label>
+            <input type="checkbox" checked={piReviewEnabled} onChange={(event) => {
+              const enabled = event.target.checked
+              setPiReviewEnabled(enabled)
+              setPiReview(enabled)
+            }} />
+            允许小机委托 Pi 检查代码
+          </label>
+        )}
 
         {isVpsConfigured() && isPushSupported() && (
           <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--hairline, rgba(0,0,0,0.06))' }}>

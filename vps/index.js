@@ -7,6 +7,7 @@ const fs = require('fs')
 const path = require('path')
 const cron = require('node-cron')
 const { runWake } = require('./autonomousWake')
+const { createPiReviewJobs } = require('./piReviewJobs')
 
 // ── Load .env (no extra dep — just read it) ──────────────────────────
 try {
@@ -988,6 +989,41 @@ const spawnDetachedJob = (command) => {
   logOp({ action: 'exec_async', level: 'yellow', detail: `[${id}] detached (pid ${child.pid}): ${command.slice(0, 80)}` })
   return rec
 }
+
+let piReviews = null
+try {
+  piReviews = createPiReviewJobs({
+    repoDir: REPO_DIR,
+    stateDir: path.join(__dirname, 'pi-review-jobs'),
+    image: process.env.PI_REVIEW_IMAGE,
+    model: process.env.PI_REVIEW_MODEL,
+    apiKey: process.env.PI_REVIEW_OPENROUTER_KEY,
+    redactText,
+  })
+} catch {
+  console.error('Pi review storage could not be initialized')
+}
+
+function requirePiReview(req, res, next) {
+  if (req.authMethod !== 'api-key') return res.status(403).json({ ok: false, error: 'Pi 检查需要 VPS API Key。' })
+  if (!piReviews) return res.status(503).json({ ok: false, error: 'VPS 尚未启用 Pi 检查。' })
+  next()
+}
+
+app.post('/api/pi-review/jobs', authenticate, requirePiReview, (req, res) => {
+  try {
+    const { code, body } = piReviews.start(req.body?.task, req.body?.requestId)
+    res.status(code).json(body)
+  } catch {
+    res.status(500).json({ ok: false, error: 'VPS 无法保存 Pi 任务。' })
+  }
+})
+
+app.get('/api/pi-review/jobs/:id', authenticate, requirePiReview, (req, res) => {
+  const job = piReviews.read(req.params.id)
+  if (!job) return res.status(404).json({ ok: false, error: '找不到 Pi 任务。' })
+  res.json({ ok: true, ...job })
+})
 
 app.post('/api/exec/async', authenticate, (req, res) => {
   const { command, timeout_ms, approval_id } = req.body

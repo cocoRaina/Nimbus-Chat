@@ -1,5 +1,6 @@
 const STORAGE_VPS_URL = 'nimbus_vps_url'
 const STORAGE_VPS_KEY = 'nimbus_vps_api_key'
+const STORAGE_PI_REVIEW = 'nimbus_vps_pi_review'
 
 export const getVpsUrl = (): string => {
   if (typeof window === 'undefined') return ''
@@ -27,6 +28,14 @@ export const saveVpsApiKey = (key: string) => {
 
 export const isVpsConfigured = (): boolean => {
   return Boolean(getVpsUrl()) && Boolean(getVpsApiKey())
+}
+
+export const isPiReviewEnabled = (): boolean =>
+  isVpsConfigured() && window.localStorage.getItem(STORAGE_PI_REVIEW) === '1'
+
+export const setPiReviewEnabled = (enabled: boolean) => {
+  if (enabled) window.localStorage.setItem(STORAGE_PI_REVIEW, '1')
+  else window.localStorage.removeItem(STORAGE_PI_REVIEW)
 }
 
 export const vfetch = async (path: string, opts: RequestInit = {}): Promise<Response> => {

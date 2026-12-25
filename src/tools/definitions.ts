@@ -1267,6 +1267,26 @@ export const TOOL_VPS_SERVICE_RESTART = {
   },
 }
 
+export const TOOL_PI_REVIEW = {
+  type: 'function' as const,
+  function: {
+    name: 'pi_review',
+    description: 'Delegate a complete, user-requested read-only Nimbus code review to a Pi worker on the VPS. ' +
+      'Start returns a job ID immediately. Give the user the job ID and finish the reply. ' +
+      'Check status in a later turn when asked, instead of repeatedly polling in the same turn. ' +
+      'Pi reads the committed checkout and returns findings. It cannot modify files or run shell commands.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'status'] },
+        task: { type: 'string', description: 'Complete review request (for start).' },
+        id: { type: 'string', description: 'Job ID returned by start (for status).' },
+      },
+      required: ['action'],
+    },
+  },
+}
+
 export const TOOL_VPS_EXEC_ASYNC = {
   type: 'function' as const,
   function: {

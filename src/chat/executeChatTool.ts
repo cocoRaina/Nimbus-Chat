@@ -16,7 +16,7 @@ import {
   fetchSyzygyReplies,
   updateMemory,
 } from '../storage/supabaseSync'
-import { vfetch, isVpsConfigured } from '../storage/vpsConfig'
+import { vfetch, isVpsConfigured, isPiReviewEnabled } from '../storage/vpsConfig'
 import { supabase } from '../supabase/client'
 import {
   savePendingProactive,
@@ -1354,6 +1354,25 @@ export async function executeChatTool(
               })
       }
     }
+  } else if (tc.function.name === 'pi_review' && isPiReviewEnabled()) {
+    const { action, task, id } = JSON.parse(tc.function.arguments || '{}')
+    if (action === 'start' && typeof task === 'string' && task.trim()) {
+      setToolStatus('正在提交 Pi 代码检查…')
+      const latestUserMessage = messagesRef.current.filter((message) => message.sessionId === sessionId && message.role === 'user').at(-1)
+      const requestId = [sessionId, latestUserMessage?.clientId ?? latestUserMessage?.id, tc.id].join(':')
+      const response = await vfetch('/api/pi-review/jobs', {
+        method: 'POST',
+        body: JSON.stringify({ task, requestId }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      return JSON.stringify(await response.json())
+    }
+    if (action === 'status' && typeof id === 'string' && id) {
+      setToolStatus('正在查询 Pi 检查结果…')
+      const response = await vfetch(`/api/pi-review/jobs/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) })
+      return JSON.stringify(await response.json())
+    }
+    return JSON.stringify({ ok: false, error: '请提供检查任务，或用任务编号查询进度。' })
   } else if (tc.function.name === 'vps_browse' && isVpsConfigured()) {
     setToolStatus('🌐 Browsing…')
     const args = JSON.parse(tc.function.arguments || '{}')
