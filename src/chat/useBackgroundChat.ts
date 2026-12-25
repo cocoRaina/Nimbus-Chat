@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChatFile, ChatMessage } from '../types'
+import type { BackgroundChatContext } from './backgroundChatContext'
 import { supabase } from '../supabase/client'
 import { getProviderConfig, getRelayCcHeaders, getRelayNoBreakpoints } from '../storage/apiProvider'
 import { getVpsUrl, isPiBackgroundChatEnabled, isPiReviewEnabled, PI_BACKGROUND_CHAT_CHANGED, vfetch } from '../storage/vpsConfig'
@@ -11,13 +11,14 @@ export type BackgroundChatJob = {
   createdAt: string
   status: 'queued' | 'running' | 'done' | 'cancelled' | 'interrupted' | 'timed_out' | 'error'
   error?: string
+  messageId?: string
 }
 
 type Turn = {
   id: string
   sessionId: string
-  content: string
-  attachments: ChatFile[]
+  batchMessageIds: string[]
+  context: BackgroundChatContext
   model: string
   provider: string
   format: string
@@ -161,8 +162,8 @@ export function useBackgroundChat(userId: string | undefined) {
   )), [userId])
 
   const submit = useCallback(async ({
-    sessionId, content, attachments, model, reasoning,
-  }: Pick<Turn, 'sessionId' | 'content' | 'attachments' | 'model' | 'reasoning'>) => {
+    sessionId, batchMessageIds, context, model, reasoning,
+  }: Pick<Turn, 'sessionId' | 'batchMessageIds' | 'context' | 'model' | 'reasoning'>) => {
     if (!userId || !isPiBackgroundChatEnabled()) return null
     const { id: provider, format, baseUrl } = getProviderConfig()
     if (provider === 'msuicode' && (getRelayCcHeaders() || getRelayNoBreakpoints())) return null
@@ -176,15 +177,14 @@ export function useBackgroundChat(userId: string | undefined) {
     const time = new Date().toISOString()
     const entry: OutboxEntry = {
       time,
-      turn: { ...selection, id, sessionId, content, attachments, reasoning, reviewAllowed: isPiReviewEnabled() },
+      turn: { ...selection, id, sessionId, batchMessageIds, context, reasoning, reviewAllowed: isPiReviewEnabled() },
     }
-    changeOutbox(userId, (rows) => [...rows, entry])
+    // The POST has not started yet. If durable retry storage is unavailable,
+    // this turn can safely use the existing direct path.
+    try { changeOutbox(userId, (rows) => [...rows, entry]) } catch { return null }
     publish(userId, stateRef.current.owner === userId ? stateRef.current.jobs : [])
     void submitSaved(userId, entry)
-    return {
-      id, sessionId, content, role: 'user', createdAt: time, clientId: id, clientCreatedAt: time,
-      meta: { attachments }, pending: false,
-    } satisfies ChatMessage
+    return true
   }, [userId, publish, submitSaved])
 
   const cancel = useCallback(async (id: string) => {

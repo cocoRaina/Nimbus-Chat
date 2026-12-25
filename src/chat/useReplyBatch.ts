@@ -3,15 +3,19 @@ import type { ChatStream } from './ChatStream'
 import { createReplyBatch } from './replyBatch'
 
 export function useReplyBatch(
-  sendMessage: (sessionId: string, content: string, options: { skipUser: boolean; waitForReply: boolean }) => Promise<void>,
+  sendMessage: (sessionId: string, content: string, options: { skipUser: boolean; waitForReply: boolean; batchMessageIds?: string[] }) => Promise<void>,
   activeChatStreamRef: RefObject<ChatStream | null>,
   userId: string | undefined,
+  hasPendingBackground: (sessionId: string) => boolean,
 ) {
   const batchRef = useRef<ReturnType<typeof createReplyBatch> | null>(null)
-  const reply = useEffectEvent((sessionId: string) => sendMessage(sessionId, '', { skipUser: true, waitForReply: true }))
+  const reply = useEffectEvent((sessionId: string, batchMessageIds: string[]) =>
+    sendMessage(sessionId, '', { skipUser: true, waitForReply: true, batchMessageIds }))
+  const isBusy = useEffectEvent((sessionId: string) =>
+    Boolean(activeChatStreamRef.current) || hasPendingBackground(sessionId))
 
   useEffect(() => {
-    const batch = createReplyBatch({ isBusy: () => Boolean(activeChatStreamRef.current), reply })
+    const batch = createReplyBatch({ isBusy, reply })
     batchRef.current = batch
     return () => {
       batchRef.current = null
@@ -19,9 +23,8 @@ export function useReplyBatch(
     }
   }, [activeChatStreamRef, userId])
 
-  const armBatchTimer = useCallback((sessionId: string) => batchRef.current?.arm(sessionId), [])
+  const armBatchTimer = useCallback((sessionId: string, messageId?: string) => batchRef.current?.arm(sessionId, messageId), [])
   const cancelBatchTimer = useCallback((sessionId: string) => batchRef.current?.cancel(sessionId), [])
   const notifyComposerActivity = useCallback(() => batchRef.current?.activity(), [])
-  const hasPendingBatch = useCallback((sessionId: string) => batchRef.current?.hasPending(sessionId) ?? false, [])
-  return { armBatchTimer, cancelBatchTimer, notifyComposerActivity, hasPendingBatch }
+  return { armBatchTimer, cancelBatchTimer, notifyComposerActivity }
 }

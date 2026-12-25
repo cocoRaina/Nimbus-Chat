@@ -271,3 +271,77 @@ test('background chat API needs both the VPS key and the verified owner login', 
   })
   assert.deepEqual(await response.json(), { ok: true, available: true })
 })
+
+test('background batch keeps the same prompt and all foreground context blocks', () => {
+  const { buildBackgroundChatContext } = require('../src/chat/backgroundChatContext.ts')
+  const options = { moodEnabled: true, temperature: 0.75, maxTokens: 3900 }
+  const messages = [
+    { role: 'system', content: '人设\n[表情包]\n[反应规则]\n[语音规则]\n[玩具规则]' },
+    { role: 'system', content: '已有摘要' },
+    { role: 'assistant', content: '上轮回复' },
+    { role: 'user', content: '[当前时间] 昨天\n[手机] 电量 84%\n第一句' },
+    { role: 'user', content: [
+      { type: 'text', text: '[当时天气] 晴 [GPS] 30.000,120.000\n[相关记忆] 夏天\n[定调] 平静\n第二句' },
+      { type: 'text', text: '最后写 <<MOOD>> 心情卡' },
+    ] },
+  ]
+  const context = buildBackgroundChatContext(messages, options)
+  assert.equal(context.systemPrompt, messages[0].content + '\n\n已有摘要')
+  assert.deepEqual(context.history, messages.slice(2, 4))
+  assert.equal(context.input, messages[4].content.map((block) => block.text).join('\n'))
+  const ids = [randomUUID(), randomUUID()]
+  const payload = requestPayload({ id: randomUUID(), sessionId: randomUUID(), batchMessageIds: ids, context })
+  assert.deepEqual(payload.batchMessageIds, ids)
+  assert.deepEqual(payload.context, context)
+  assert.equal(requestPayload({ id: randomUUID(), sessionId: randomUUID(), batchMessageIds: [ids[0], ids[0]], context }), null)
+  assert.equal(buildBackgroundChatContext([{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'stub' } }] }], options), null)
+})
+
+test('background replies strip the mood card while keeping bubble, voice, sticker and reaction markers', () => {
+  const { processAssistantReply } = require('../src/chat/replyText.ts')
+  const { stripReactionTokens } = require('../src/storage/reactions.ts')
+  const reply = processAssistantReply(
+    '回来啦。[NEXT][voice]我在呢[/voice][sticker:小猫][react:🐈]\n<<MOOD>>\n贪 +5\n嗔 -3\n痴 +2\n念 -1\n定调：软一点\n缘由：聊到了家\n满足：是\n<<END>>',
+    true,
+  )
+  assert.deepEqual(reply.assessment, {
+    deltas: { tan: 5, chen: -3, chi: 2, nian: -1 }, tone: '软一点', note: '聊到了家', satisfied: true,
+  })
+  assert.equal(reply.reaction, '🐈')
+  assert.equal(stripReactionTokens(reply.content), '回来啦。[NEXT][voice]我在呢[/voice][sticker:小猫]')
+  const onlyReaction = processAssistantReply('[react:🐈]<<MOOD>>\n念 +1', true)
+  assert.equal(stripReactionTokens(onlyReaction.content), '')
+  assert.equal(onlyReaction.reaction, '🐈')
+})
+
+test('background mood uses foreground deltas and records owner state plus history', async () => {
+  const { persistBackgroundMood } = require('../vps/backgroundChat')
+  const writes = []
+  const owner = randomUUID()
+  const prior = {
+    tan: 20, chen: 10, chi: 50, nian: 50, tone: '', note: '',
+    updated_at: new Date(Date.now() + 5000).toISOString(), last_satisfied_at: new Date(0).toISOString(),
+  }
+  const db = { from: (table) => ({
+    select() { return this },
+    eq(column, value) { assert.equal(column, 'user_id'); assert.equal(value, owner); return this },
+    abortSignal() { return this },
+    async maybeSingle() { return { data: prior } },
+    upsert(row, options) {
+      assert.deepEqual(options, { onConflict: 'user_id' })
+      writes.push({ table, row })
+      return this
+    },
+    insert(row) { writes.push({ table, row }); return this },
+  }) }
+  const mood = await persistBackgroundMood(db, owner, {
+    deltas: { tan: 10, chen: -5, chi: 5, nian: -10 }, tone: '想念', note: '听到声音', satisfied: true,
+  })
+  assert.deepEqual([mood.tan, mood.chen, mood.chi, mood.nian], [15, 5, 55, 12])
+  assert.equal(mood.tone, '想念')
+  assert.equal(mood.note, '听到声音')
+  assert.ok(Date.parse(mood.last_satisfied_at) > 0)
+  assert.deepEqual(writes.map(({ table }) => table), ['mood_state', 'mood_history'])
+  assert.equal(writes[1].row.user_id, owner)
+  assert.equal(writes[1].row.nian, 12)
+})

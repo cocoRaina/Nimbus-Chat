@@ -59,7 +59,7 @@ import {
   updateRemoteSessionOverride,
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
-import { vfetch, isVpsConfigured } from './storage/vpsConfig'
+import { vfetch, isVpsConfigured, isPiBackgroundChatEnabled } from './storage/vpsConfig'
 import { hasSupabaseConfig, subscribeSupabaseConfigChange, supabase } from './supabase/client'
 import {
   cancelProactiveNotification,
@@ -1271,6 +1271,9 @@ const App = () => {
     keepaliveControllerRef.current = null
   }, [])
 
+  const backgroundChat = useBackgroundChat(user?.id)
+  const { submit: submitBackgroundChat, hasPending: hasPendingBackgroundChat, cancel: cancelBackgroundChat } = backgroundChat
+
   const sendMessage = useChatSend({
     user,
     settingsRef,
@@ -1295,52 +1298,38 @@ const App = () => {
     scheduleKeepalive,
     keepaliveEnabledRef,
     setChatError,
+    submitBackgroundChat,
   })
 
-  const { armBatchTimer, cancelBatchTimer, notifyComposerActivity, hasPendingBatch } =
-    useReplyBatch(sendMessage, activeChatStreamRef, user?.id)
+  const sendBatch = useCallback<typeof sendMessage>(async (sessionId, content, options) => {
+    const lastServerReply = backgroundChat.jobs.filter((job) =>
+      job.sessionId === sessionId && job.status === 'done' && job.messageId,
+    ).at(-1)?.messageId
+    if (user && supabase && isPiBackgroundChatEnabled() && lastServerReply &&
+      !messagesRef.current.some((message) => message.clientId === lastServerReply || message.id === lastServerReply)) {
+      // A prior VPS turn can finish between two foreground history polls.
+      const revision = historyRevisionRef.current
+      const recent = await fetchSessionRecentMessages(sessionId, 20).catch(() => null)
+      if (recent && revision === historyRevisionRef.current) {
+        const current = messagesRef.current
+        const merged = mergeMessages(current, recent)
+        if (merged !== current) applySnapshot(sessionsRef.current, merged)
+      }
+    }
+    await sendMessage(sessionId, content, options)
+  }, [applySnapshot, backgroundChat.jobs, sendMessage, user])
+  const { armBatchTimer, cancelBatchTimer, notifyComposerActivity } =
+    useReplyBatch(sendBatch, activeChatStreamRef, user?.id, hasPendingBackgroundChat)
 
-  const { persistUserMessage, queueUserMessage: queueDeviceMessage, handleStopStreaming } = useChatComposer({
+  const { persistUserMessage, queueUserMessage, handleStopStreaming } = useChatComposer({
     user, messagesRef, sessionsRef, applySnapshot, activeChatStreamRef, setIsStreaming,
     armBatchTimer, cancelBatchTimer,
   })
 
-  const backgroundChat = useBackgroundChat(user?.id)
-  const { submit: submitBackgroundChat, hasPending: hasPendingBackgroundChat, cancel: cancelBackgroundChat } = backgroundChat
-  const backgroundSendQueue = useRef<Promise<void>>(Promise.resolve())
-  const queueUserMessage = useCallback<typeof queueDeviceMessage>((sessionId, content, options) => {
-    const send = async () => {
-      try {
-        const attachments = options?.attachments ?? []
-        const textFiles = attachments.filter((attachment) => attachment.type === 'file')
-        const eligible = content.trim().length > 0 && content.length <= 32000 && !options?.callMode &&
-          !options?.silent && textFiles.length === attachments.length
-        if (eligible && !activeChatStreamRef.current && !hasPendingBatch(sessionId)) {
-          const message = await submitBackgroundChat({
-            sessionId, content, attachments: textFiles,
-            model: resolveSessionModel(sessionId), reasoning: resolveSessionReasoning(sessionId),
-          })
-          if (message) {
-            cancelBatchTimer(sessionId)
-            cancelKeepalive()
-            applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, [message]))
-            return
-          }
-        }
-        if (!options?.silent && hasPendingBackgroundChat(sessionId)) {
-          throw new Error('这个会话还有后台消息待完成。请等它结束，或停止后再发送这条消息。')
-        }
-        await queueDeviceMessage(sessionId, content, options)
-      } catch (error) {
-        setChatError(error instanceof Error ? error.message : '发送消息失败。')
-        throw error
-      }
-    }
-    const pending = backgroundSendQueue.current.then(send)
-    backgroundSendQueue.current = pending.catch(() => {})
-    return pending
-  }, [applySnapshot, cancelBatchTimer, cancelKeepalive, hasPendingBackgroundChat, queueDeviceMessage,
-    hasPendingBatch, resolveSessionModel, resolveSessionReasoning, submitBackgroundChat])
+  const newestCompletedBackgroundId = backgroundChat.jobs.filter((job) => job.status === 'done').at(-1)?.id
+  useEffect(() => {
+    if (user && newestCompletedBackgroundId) void loadRemoteMood(user.id)
+  }, [user, newestCompletedBackgroundId])
 
   const activeBackgroundJob = backgroundChat.jobs.find((job) =>
     job.sessionId === activeChatSessionId && (job.status === 'running' || job.status === 'queued'),
@@ -1640,10 +1629,10 @@ const App = () => {
         if (prevEmoji === emoji) return // 再点同一个 = 撤销，不再落新的
       }
       const excerpt = buildReactionExcerpt(target.content)
-      persistUserMessage(sessionId, buildUserReactionContent(emoji, excerpt), [], {
+      const reactionMessageId = persistUserMessage(sessionId, buildUserReactionContent(emoji, excerpt), [], {
         reactTo: { id: targetKey, ...(excerpt ? { excerpt } : {}) },
       })
-      armBatchTimer(sessionId)
+      armBatchTimer(sessionId, reactionMessageId)
     },
     [persistUserMessage, armBatchTimer, deleteChatMessages],
   )

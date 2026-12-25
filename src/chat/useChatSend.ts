@@ -1,3 +1,5 @@
+import { buildBackgroundChatContext, type BackgroundChatContext } from './backgroundChatContext'
+import { stripReplayMarkers } from './replyText'
 import { useCallback } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { ChatStream } from './ChatStream'
@@ -65,21 +67,6 @@ import { applyClaudeCaching, buildChatRequest, isClaudeModel, isToolCapableModel
 import type { ChatRequestMessage, ReplayThinkingBlock, RequestContentBlock, StreamingToolCall } from './chatRequest'
 import { executeChatTool } from './executeChatTool'
 import { createClientId, sortMessages, updateMessage } from './messageState'
-
-// 内部回放标记（[本轮思考] / [本轮已调用工具]）只该出现在发给模型的请求体里，
-// 用来给它跨轮的思考/工具连续性。但模型偶尔会照抄上下文里这个格式，把自己
-// 这轮的思考当正文吐出来（截图实锤：`[本轮思考] She's asking how to…` 直接
-// 进气泡）。展示/落库前一律切掉开头的这些标记段——注入格式是
-// `标记 payload\n\n正文`，按此切；容错到单换行/整段皆为标记。正文中间偶然
-// 出现的方括号不受影响（只锚定开头）。
-const stripReplayMarkers = (text: string): string => {
-  if (!text) return text
-  // 模型偶尔把 [本轮思考]/[本轮已调用工具] 连同整段工具轨迹照抄进正文（不一定在
-  // 开头，也可能另起一行出现在中间）。凡是【独占一行】的这类标记，连同它后面
-  // 那段直到空行/结尾一并切掉；行内偶发的方括号不受影响（要求标记在行首）。
-  const re = /(^|\n)[ \t]*\[(?:本轮思考|本轮已调用工具)\][\s\S]*?(?=\n\n|$)/g
-  return text.replace(re, '$1').replace(/^\s+/, '')
-}
 
 const parseApiError = (raw: string): string => {
   try {
@@ -288,6 +275,13 @@ const fetchSoloStatus = async (): Promise<string | null> => {
 }
 
 type ChatSendOptions = {
+  submitBackgroundChat: (input: {
+    sessionId: string
+    batchMessageIds: string[]
+    context: BackgroundChatContext
+    model: string
+    reasoning: boolean
+  }) => Promise<true | null>
   user: User | null
   settingsRef: RefObject<UserSettings | null>
   resolveSessionModel: (sessionId: string) => string
@@ -337,6 +331,7 @@ export function useChatSend({
   scheduleKeepalive,
   keepaliveEnabledRef,
   setChatError,
+  submitBackgroundChat,
 }: ChatSendOptions) {
   return useCallback(
     async (
@@ -345,11 +340,20 @@ export function useChatSend({
       options?: {
         skipUser?: boolean
         waitForReply?: boolean
+        batchMessageIds?: string[]
         attachments?: MessageAttachment[]
       },
     ) => {
       const skipUser = options?.skipUser === true
       const userAttachments = options?.attachments ?? []
+      const batchIds = options?.batchMessageIds ?? []
+      const lastBatchId = batchIds.at(-1)
+      function throughBatch(messages: ChatMessage[]) {
+        const end = lastBatchId
+          ? messages.findIndex((message) => (message.clientId ?? message.id) === lastBatchId)
+          : -1
+        return end < 0 ? messages : messages.slice(0, end + 1)
+      }
       const fallbackSettings = createDefaultSettings(user?.id ?? 'local')
       const activeSettings = settingsRef.current ?? fallbackSettings
       const effectiveModel = resolveSessionModel(sessionId)
@@ -429,7 +433,7 @@ export function useChatSend({
       // （本地 + 远端），随后的 payload 构建立刻读到，本轮即生效，重放稳定。
       let recallQuery = skipUser ? '' : content
       let recallTarget: ChatMessage | null = null
-      const sessionMsgs = messagesRef.current.filter((m) => m.sessionId === sessionId)
+      const sessionMsgs = throughBatch(messagesRef.current.filter((m) => m.sessionId === sessionId))
       let earlierRecallMessages = sessionMsgs
       if (skipUser) {
         let lastAssistantIdx = -1
@@ -1069,12 +1073,12 @@ export function useChatSend({
 
         let chatStream: ChatStream | null = null
         try {
-          const sessionMessages = messagesRef.current.filter(
+          const sessionMessages = throughBatch(messagesRef.current.filter(
             (message) =>
               message.sessionId === sessionId &&
               message.content.trim().length > 0 &&
               !message.meta?.streaming,
-          )
+          ))
           const compressionOutcome = await compressIfNeeded(
             sessionId,
             sessionMessages,
@@ -1314,6 +1318,24 @@ export function useChatSend({
               role: 'system',
               content: `[内部系统提示] 你之前用 schedule_proactive_message 预约的「${cancelledProactive.text}」（原定 ${originalFire} 发送）因用户刚刚发新消息已自动取消。如果你判断后续仍需要这条提醒/关心，请在本次回复里重新调用 schedule_proactive_message；如果对话已经转向不再需要，就不用调。`,
             })
+          }
+          if (skipUser && batchIds.length > 0 && batchIds.length <= 100 && lastBatchId) {
+            const turns = sessionMessages.filter((message) => batchIds.includes(message.clientId ?? message.id))
+            const eligible = turns.length === batchIds.length && turns.every((message) =>
+              message.role === 'user' && !message.meta?.sendFailed &&
+              !message.content.startsWith('[通话中]') &&
+              (message.meta?.attachments ?? []).every((attachment) => attachment.type === 'file'),
+            )
+            const context = eligible ? buildBackgroundChatContext(baseMessages, {
+              moodEnabled: getMoodEnabled(), temperature: paramsSnapshot.temperature, maxTokens: paramsSnapshot.max_tokens,
+            }) : null
+            if (context && await submitBackgroundChat({
+              sessionId, batchMessageIds: batchIds, context, model: effectiveModel, reasoning: reasoningEnabled,
+            })) {
+              cancelKeepalive()
+              applySnapshot(sessionsRef.current, messagesRef.current.filter((message) => message.clientId !== assistantClientId))
+              return
+            }
           }
           const toolsEnabled = willHaveTools
           // Tool-calling rounds. Raised 4→8 for agent/code work (小机 running
@@ -2125,6 +2147,7 @@ export function useChatSend({
       scheduleKeepalive,
       keepaliveEnabledRef,
       setChatError,
+      submitBackgroundChat,
     ],
   )
 }

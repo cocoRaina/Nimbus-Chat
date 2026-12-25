@@ -818,7 +818,8 @@ const ChatPage = ({
         }
       } else {
         const emoji = extractReaction(m.content)
-        if (emoji && lastUserId) map.set(lastUserId, emoji)
+        const targetId = (m.meta?.reactTo?.id ? rowIdByKey.get(m.meta.reactTo.id) : undefined) ?? lastUserId
+        if (emoji && targetId) map.set(targetId, emoji)
         if (stripReactionTokens(m.content).trim()) lastAssistantId = m.id
       }
     }
