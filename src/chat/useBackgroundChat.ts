@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ChatFile, ChatMessage } from '../types'
+import { supabase } from '../supabase/client'
+import { getProviderConfig, getRelayCcHeaders, getRelayNoBreakpoints } from '../storage/apiProvider'
+import { getVpsUrl, isPiBackgroundChatEnabled, isPiReviewEnabled, PI_BACKGROUND_CHAT_CHANGED, vfetch } from '../storage/vpsConfig'
+import { createClientId } from './messageState'
+
+export type BackgroundChatJob = {
+  id: string
+  sessionId: string
+  createdAt: string
+  status: 'queued' | 'running' | 'done' | 'cancelled' | 'interrupted' | 'timed_out' | 'error'
+  error?: string
+}
+
+type Turn = {
+  id: string
+  sessionId: string
+  content: string
+  attachments: ChatFile[]
+  model: string
+  provider: string
+  format: string
+  baseUrl: string
+  reasoning: boolean
+  reviewAllowed: boolean
+}
+
+type OutboxEntry = { turn: Turn; time: string }
+const isPending = (job: BackgroundChatJob) => job.status === 'queued' || job.status === 'running'
+const outboxKey = (userId: string) => 'nimbus.pi-chat.outbox:' + userId + ':' + getVpsUrl()
+const acceptedKey = (userId: string) => 'nimbus.pi-chat.accepted:' + userId + ':' + getVpsUrl()
+
+function readAccepted(userId: string): BackgroundChatJob[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(acceptedKey(userId)) ?? '[]')
+    return Array.isArray(value) ? value : []
+  } catch { return [] }
+}
+
+function readOutbox(userId: string): OutboxEntry[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(outboxKey(userId)) ?? '[]')
+    return Array.isArray(value) ? value : []
+  } catch { return [] }
+}
+
+function changeOutbox(userId: string, update: (rows: OutboxEntry[]) => OutboxEntry[]) {
+  localStorage.setItem(outboxKey(userId), JSON.stringify(update(readOutbox(userId))))
+}
+
+async function vpsChatRequest(path: string, body?: Record<string, unknown>) {
+  const { data } = await supabase?.auth.getSession() ?? {}
+  if (!data?.session?.access_token) throw new Error('需要登录才能使用后台聊天。')
+  return vfetch('/api/background-chat' + path, {
+    method: body ? 'POST' : 'GET',
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: { Authorization: 'Bearer ' + data.session.access_token },
+    signal: AbortSignal.timeout(8000),
+  })
+}
+
+export function useBackgroundChat(userId: string | undefined) {
+  const [enabled, setEnabled] = useState(isPiBackgroundChatEnabled)
+  const [state, setState] = useState<{ owner?: string; jobs: BackgroundChatJob[]; unconfirmed: OutboxEntry[] }>({
+    jobs: [], unconfirmed: [],
+  })
+  const stateRef = useRef(state)
+  const requests = useRef(new Set<string>())
+  const ownerRef = useRef(userId)
+  useEffect(() => { ownerRef.current = userId }, [userId])
+
+  const publish = useCallback((owner: string, jobs: BackgroundChatJob[]) => {
+    if (ownerRef.current !== owner) return
+    // Remember acknowledgements across app restarts. Losing the connection
+    // afterwards does not make an already-accepted task safe to replay.
+    try { localStorage.setItem(acceptedKey(owner), JSON.stringify(jobs.filter(isPending))) } catch { /* usable in memory */ }
+    const next = { owner, jobs, unconfirmed: readOutbox(owner) }
+    stateRef.current = next
+    setState(next)
+  }, [])
+
+  const submitSaved = useCallback(async (owner: string, entry: OutboxEntry) => {
+    const { id } = entry.turn
+    if (requests.current.has(id) || ownerRef.current !== owner) return
+    requests.current.add(id)
+    try {
+      const response = await vpsChatRequest('/jobs', entry.turn)
+      const payload = await response.json() as { job?: BackgroundChatJob; code?: string }
+      if (ownerRef.current !== owner) return
+      if (response.ok && payload.job) {
+        changeOutbox(owner, (rows) => rows.filter((row) => row.turn.id !== id))
+        const previous = stateRef.current.owner === owner ? stateRef.current.jobs : readAccepted(owner)
+        const job = payload.job
+        publish(owner, [...previous.filter((item) => item.id !== id), job])
+      } else if (['invalid_request', 'session_missing'].includes(payload.code ?? '')) {
+        changeOutbox(owner, (rows) => rows.filter((row) => row.turn.id !== id))
+        const previous = stateRef.current.owner === owner ? stateRef.current.jobs : readAccepted(owner)
+        publish(owner, [...previous, {
+          id, sessionId: entry.turn.sessionId, createdAt: entry.time, status: 'error',
+          error: '这条消息未提交到后台。请检查会话和 VPS 模型配置，再重新发送。',
+        }])
+      }
+      // A timeout or ambiguous response leaves the same ID in the outbox.
+    } catch { /* Reconcile with the VPS on the next refresh. */ }
+    finally { requests.current.delete(id) }
+  }, [publish])
+
+  useEffect(() => {
+    const change = () => setEnabled(isPiBackgroundChatEnabled())
+    window.addEventListener(PI_BACKGROUND_CHAT_CHANGED, change)
+    return () => window.removeEventListener(PI_BACKGROUND_CHAT_CHANGED, change)
+  }, [])
+
+  useEffect(() => {
+    if (!userId || (!enabled && !readAccepted(userId).length && !readOutbox(userId).length)) return
+    let live = true
+    let polling = false
+    const refresh = async () => {
+      if (!live || polling || document.visibilityState === 'hidden') return
+      polling = true
+      try {
+        const before = stateRef.current
+        const response = await vpsChatRequest('/jobs')
+        if (!response.ok || !live) return
+        const { jobs } = await response.json() as { jobs: BackgroundChatJob[] }
+        if (!live || !Array.isArray(jobs)) return
+        const accepted = new Set(jobs.map((job) => job.id))
+        if (readOutbox(userId).some((entry) => accepted.has(entry.turn.id))) {
+          changeOutbox(userId, (entries) => entries.filter((entry) => !accepted.has(entry.turn.id)))
+        }
+        const incomingIds = new Set(jobs.map((job) => job.id))
+        const sinceStarted = stateRef.current.owner === userId && stateRef.current !== before
+          ? stateRef.current.jobs.filter((job) => !incomingIds.has(job.id) && !before.jobs.some((item) => item.id === job.id))
+          : []
+        publish(userId, [...jobs, ...sinceStarted])
+        for (const entry of readOutbox(userId)) {
+          if (!live) break
+          await submitSaved(userId, entry)
+        }
+      } catch { /* Keep pending jobs visible on temporary disconnection. */ }
+      finally { polling = false }
+    }
+    const initial = stateRef.current.owner === userId ? stateRef.current.jobs : readAccepted(userId)
+    // Defer initial state publication so the effect remains a subscription.
+    queueMicrotask(() => { if (live) publish(userId, initial) })
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 5000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [enabled, userId, publish, submitSaved])
+
+  const hasPending = useCallback((sessionId: string) => Boolean(userId && (
+    (stateRef.current.owner === userId && stateRef.current.jobs.some((job) => job.sessionId === sessionId && isPending(job))) ||
+    readAccepted(userId).some((job) => job.sessionId === sessionId) ||
+    readOutbox(userId).some((entry) => entry.turn.sessionId === sessionId)
+  )), [userId])
+
+  const submit = useCallback(async ({
+    sessionId, content, attachments, model, reasoning,
+  }: Pick<Turn, 'sessionId' | 'content' | 'attachments' | 'model' | 'reasoning'>) => {
+    if (!userId || !isPiBackgroundChatEnabled()) return null
+    const { id: provider, format, baseUrl } = getProviderConfig()
+    if (provider === 'msuicode' && (getRelayCcHeaders() || getRelayNoBreakpoints())) return null
+    const selection = { model, provider, format, baseUrl }
+    try {
+      const response = await vpsChatRequest('/check', selection)
+      if (!response.ok || (await response.json()).available !== true) return null
+    } catch { return null }
+
+    const id = createClientId()
+    const time = new Date().toISOString()
+    const entry: OutboxEntry = {
+      time,
+      turn: { ...selection, id, sessionId, content, attachments, reasoning, reviewAllowed: isPiReviewEnabled() },
+    }
+    changeOutbox(userId, (rows) => [...rows, entry])
+    publish(userId, stateRef.current.owner === userId ? stateRef.current.jobs : [])
+    void submitSaved(userId, entry)
+    return {
+      id, sessionId, content, role: 'user', createdAt: time, clientId: id, clientCreatedAt: time,
+      meta: { attachments }, pending: false,
+    } satisfies ChatMessage
+  }, [userId, publish, submitSaved])
+
+  const cancel = useCallback(async (id: string) => {
+    if (!userId) return
+    const response = await vpsChatRequest('/jobs/' + encodeURIComponent(id) + '/cancel', {})
+    const { job } = await response.json() as { job?: BackgroundChatJob }
+    if (!response.ok || !job) throw new Error('暂时无法停止后台回复。')
+    const previous = stateRef.current.owner === userId ? stateRef.current.jobs : []
+    publish(userId, previous.map((item) => item.id === job.id ? job : item))
+  }, [userId, publish])
+
+  const jobs = state.owner === userId ? state.jobs : []
+  const unconfirmed = state.owner === userId ? state.unconfirmed : []
+  return { jobs, unconfirmed, submit, cancel, hasPending }
+}

@@ -22,5 +22,6 @@ export function useReplyBatch(
   const armBatchTimer = useCallback((sessionId: string) => batchRef.current?.arm(sessionId), [])
   const cancelBatchTimer = useCallback((sessionId: string) => batchRef.current?.cancel(sessionId), [])
   const notifyComposerActivity = useCallback(() => batchRef.current?.activity(), [])
-  return { armBatchTimer, cancelBatchTimer, notifyComposerActivity }
+  const hasPendingBatch = useCallback((sessionId: string) => batchRef.current?.hasPending(sessionId) ?? false, [])
+  return { armBatchTimer, cancelBatchTimer, notifyComposerActivity, hasPendingBatch }
 }

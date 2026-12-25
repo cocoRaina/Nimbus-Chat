@@ -8,6 +8,7 @@ const path = require('path')
 const cron = require('node-cron')
 const { runWake } = require('./autonomousWake')
 const { createPiReviewJobs } = require('./piReviewJobs')
+const { mountBackgroundChat } = require('./backgroundChat')
 
 // ── Load .env (no extra dep — just read it) ──────────────────────────
 try {
@@ -1025,6 +1026,17 @@ app.get('/api/pi-review/jobs/:id', authenticate, requirePiReview, (req, res) => 
   res.json({ ok: true, ...job })
 })
 
+let backgroundChat = null
+try {
+  backgroundChat = mountBackgroundChat(app, {
+    authenticate,
+    stateFile: path.join(__dirname, 'background-chat', 'jobs.json'),
+    review: piReviews,
+  })
+} catch {
+  console.error('Background chat could not be initialized')
+}
+
 app.post('/api/exec/async', authenticate, (req, res) => {
   const { command, timeout_ms, approval_id } = req.body
   if (!command) return res.status(400).json({ ok: false, error: 'Missing command' })
@@ -1976,6 +1988,7 @@ process.on('unhandledRejection', (reason) => {
 // ════════════════════════════════════════════════════════════════════════
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Nimbus API running on port ${PORT}`)
+  backgroundChat?.resume()
   console.log('[wake-cron] 定时唤醒已启动 (每 10 分钟)')
   if (detachedTasks.some((t) => t.status === 'running')) {
     console.log(`[async] ${detachedTasks.filter((t) => t.status === 'running').length} 个 detached 任务在重启后仍在运行`)

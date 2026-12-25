@@ -175,6 +175,8 @@ export type ChatPageProps = {
   onReactToMessage: (messageId: string, emoji: string) => void | Promise<void>
   isStreaming: boolean
   onStopStreaming: () => void
+  backgroundJobText?: string
+  onStopBackgroundReply?: () => void
   // 连发：用户在输入框打字时调用，用来推后「自动回复」定时器，避免还在
   // 打下一条时 AI 就抢着回复（见 App.tsx queueUserMessage）。
   onComposerActivity?: () => void
@@ -588,6 +590,8 @@ const ChatPage = ({
   onReactToMessage,
   isStreaming,
   onStopStreaming,
+  backgroundJobText,
+  onStopBackgroundReply,
   onComposerActivity,
   enabledModels,
   defaultModel,
@@ -1528,10 +1532,16 @@ const ChatPage = ({
     setOpenAttachMenu(false)
     setFileError('')
     const fallback = pendingAttachments.some((attachment) => attachment.type === 'file') ? fileOnlyMessage : '（已附图）'
-    await onSendMessage(
-      payload || fallback,
-      pendingAttachments.length > 0 ? { attachments: pendingAttachments } : undefined,
-    )
+    try {
+      await onSendMessage(
+        payload || fallback,
+        pendingAttachments.length > 0 ? { attachments: pendingAttachments } : undefined,
+      )
+    } catch {
+      setDraft((current) => current || draft)
+      setPendingAttachments((current) => current.length ? current : pendingAttachments)
+      setQuoted((current) => current ?? quoted)
+    }
   }
 
   const handleEdit = (message: ChatMessage) => {
@@ -2363,6 +2373,12 @@ const ChatPage = ({
       {/* tool status now shows in the header subtitle (same slot as 正在输入),
           so it never collides with the floating composer */}
       <form ref={composerFormRef} className={`chat-composer glass-card${composerDocked ? ' composer-docked' : ''}`} onSubmit={handleSubmit}>
+        {backgroundJobText && (
+          <div className="chat-background-job" role="status">
+            <span>{backgroundJobText}</span>
+            {onStopBackgroundReply && <button type="button" onClick={onStopBackgroundReply}>停止</button>}
+          </div>
+        )}
         {editingMessageId ? (
           <div className="quote-preview">
             <span className="quote-preview-label">✏️ 编辑中</span>

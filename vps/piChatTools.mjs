@@ -1,0 +1,131 @@
+import { createChatFile, maxChatFiles } from '../src/chat/chatFiles.ts'
+import {
+  TOOL_MANAGE_CHECKLIST, TOOL_SEARCH_MEMORY, TOOL_SEARCH_CHAT_HISTORY,
+  TOOL_WRITE_CHAT_FILE, TOOL_PI_REVIEW, TOOL_SCHEDULE_PROACTIVE,
+} from '../src/tools/definitions.ts'
+
+const memoColumns = 'id,text,done'
+const text = (value, max = 800) => typeof value === 'string' ? value.trim().slice(0, max) : ''
+const answer = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data).slice(0, 18000) }], details: {} })
+const rows = ({ data, error }) => {
+  if (error) throw new Error('云端工具请求失败。')
+  return data
+}
+
+export function createPiChatTools({ db, userId, sessionId, review, reviewAllowed, jobId, authToken, files, events }) {
+  function tool({ function: schema }, execute) {
+    return {
+      name: schema.name, label: schema.name, description: schema.description, parameters: schema.parameters,
+      async execute(toolCallId, params, signal) {
+        signal?.throwIfAborted()
+        try {
+          const result = await execute(params, signal, toolCallId)
+          events.push({ name: schema.name, args: params, result })
+          return answer(result)
+        } catch (error) {
+          events.push({ name: schema.name, args: params, result: { error: error.message } })
+          throw error
+        }
+      },
+    }
+  }
+
+  const memo = tool(TOOL_MANAGE_CHECKLIST, async (args, signal) => {
+    const query = () => db.from('memo_items')
+    if (args.action === 'list') {
+      const offset = Math.max(0, Math.min(10000, Number(args.offset) || 0))
+      const items = rows(await query().select(memoColumns).eq('user_id', userId)
+        .order('done').order('created_at', { ascending: false }).order('id')
+        .range(offset, offset + 19).abortSignal(signal))
+      return { items, next_offset: items.length === 20 ? offset + 20 : null }
+    }
+    if (args.action === 'set_done' && typeof args.done === 'boolean' && text(args.id, 100)) {
+      const item = rows(await query().update({ done: args.done }).eq('user_id', userId)
+        .eq('id', args.id).select(memoColumns).abortSignal(signal).maybeSingle())
+      return item ? { ok: true, item } : { ok: false, error: '找不到这条备忘录。' }
+    }
+    if (args.action !== 'add' || typeof args.text !== 'string' || args.text.trim().length > 160 || !args.text.trim()) {
+      throw new Error('备忘录参数无效。')
+    }
+    const value = args.text.trim()
+    const existing = rows(await query().select(memoColumns).eq('user_id', userId).eq('text', value).eq('done', false)
+      .limit(1).abortSignal(signal).maybeSingle())
+    const item = existing ?? rows(await query().insert({ user_id: userId, text: value })
+      .select(memoColumns).abortSignal(signal).single())
+    return { ok: true, item }
+  })
+
+  const memory = tool(TOOL_SEARCH_MEMORY, async (args, signal) => {
+    const token = authToken()
+    if (token) {
+      const response = await db.functions.invoke('search_memory', {
+        headers: { Authorization: 'Bearer ' + token }, body: args, signal,
+      })
+      if (!response.error) return response.data ?? {}
+      signal?.throwIfAborted()
+    }
+    const query = text(args.query, 120).replace(/[\\%_]/g, ' ').trim()
+    if (args.table && args.table !== 'memory') {
+      throw new Error('暂时无法连接对应记忆来源。')
+    }
+    let lookup = db.from('memories').select('category,content,tags,created_at').eq('user_id', userId)
+    if (query) lookup = lookup.ilike('content', '%' + query + '%')
+    if (args.category) lookup = lookup.eq('category', args.category)
+    const matches = rows(await lookup.order('created_at', { ascending: false })
+      .limit(Math.max(1, Math.min(20, Number(args.count) || 5))).abortSignal(signal))
+    return { mode: 'keyword', matches }
+  })
+
+  const searchChat = tool(TOOL_SEARCH_CHAT_HISTORY, async (args, signal) => {
+    const query = Array.isArray(args.keywords) ? args.keywords.map((item) => text(item, 100)).filter(Boolean).slice(0, 8) : []
+    if (!query.length) throw new Error('请提供搜索词。')
+    let lookup = db.from('messages').select('role,content,created_at').eq('user_id', userId).eq('session_id', sessionId)
+    for (const word of query) lookup = lookup.ilike('content', '%' + word.replace(/[\\%_]/g, ' ') + '%')
+    if (Number(args.days) > 0) lookup = lookup.gte('created_at', new Date(Date.now() - Math.min(3650, args.days) * 86400000).toISOString())
+    return { matches: rows(await lookup.order('created_at', { ascending: false })
+      .limit(Math.max(1, Math.min(50, Number(args.count) || 20))).abortSignal(signal)) }
+  })
+  searchChat.description = 'Find exact keywords in this conversation. Use search_memory for broader recall.'
+
+  const writeFile = tool(TOOL_WRITE_CHAT_FILE, async (args) => {
+    const file = createChatFile(args.name, args.content)
+    if (files.some((saved) => saved.name === file.name && saved.content === file.content)) return { saved: file.name }
+    if (files.length >= maxChatFiles) throw new Error(`每条回复最多生成 ${maxChatFiles} 个文件。`)
+    files.push(file)
+    return { saved: file.name }
+  })
+
+  const schedule = tool(TOOL_SCHEDULE_PROACTIVE, async (args, signal) => {
+    const content = text(args.text)
+    const now = Date.now()
+    let fire = now + Number(args.delay_minutes) * 60000
+    if (typeof args.at_time === 'string') {
+      const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10)
+      if (/^\d{2}:\d{2}$/.test(args.at_time)) {
+        fire = Date.parse(today + 'T' + args.at_time + ':00+08:00')
+        if (fire <= now) fire += 86400000
+      } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(args.at_time)) {
+        fire = Date.parse(args.at_time.replace(' ', 'T') + ':00+08:00')
+      } else fire = NaN
+    }
+    if (!content || !Number.isFinite(fire) || fire <= now || fire > now + 86400000) {
+      throw new Error('提醒时间必须在未来 24 小时内。')
+    }
+    const existing = rows(await db.from('proactive_queue').select('id,fire_at').eq('user_id', userId)
+      .eq('session_id', sessionId).eq('text', content).eq('sent', false).limit(1).abortSignal(signal).maybeSingle())
+    if (existing) return { already_scheduled: true, ...existing }
+    const result = rows(await db.from('proactive_queue').insert({
+      user_id: userId, session_id: sessionId, text: content, fire_at: new Date(fire).toISOString(),
+      persist: args.persist === true, sent: false,
+    }).select('id,fire_at').abortSignal(signal).single())
+    return { ok: true, ...result }
+  })
+
+  const tools = [memo, memory, searchChat, writeFile, schedule]
+  if (review && reviewAllowed) tools.push(tool(TOOL_PI_REVIEW, async (args, _signal, toolCallId) => {
+    if (args.action === 'start') return review.start(args.task, jobId + ':' + toolCallId).body
+    if (args.action === 'status') return review.read(args.id) ?? { ok: false, error: '找不到检查任务。' }
+    throw new Error('无效的 Pi 检查动作。')
+  }))
+  return tools
+}

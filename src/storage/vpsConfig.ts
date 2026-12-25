@@ -1,6 +1,8 @@
 const STORAGE_VPS_URL = 'nimbus_vps_url'
 const STORAGE_VPS_KEY = 'nimbus_vps_api_key'
 const STORAGE_PI_REVIEW = 'nimbus_vps_pi_review'
+const STORAGE_PI_BACKGROUND_CHAT = 'nimbus_pi_background_chat'
+export const PI_BACKGROUND_CHAT_CHANGED = 'nimbus-pi-background-chat-changed'
 
 export const getVpsUrl = (): string => {
   if (typeof window === 'undefined') return ''
@@ -36,6 +38,15 @@ export const isPiReviewEnabled = (): boolean =>
 export const setPiReviewEnabled = (enabled: boolean) => {
   if (enabled) window.localStorage.setItem(STORAGE_PI_REVIEW, '1')
   else window.localStorage.removeItem(STORAGE_PI_REVIEW)
+}
+
+export const isPiBackgroundChatEnabled = (): boolean =>
+  isVpsConfigured() && window.localStorage.getItem(STORAGE_PI_BACKGROUND_CHAT) === '1'
+
+export const setPiBackgroundChatEnabled = (enabled: boolean) => {
+  if (enabled) window.localStorage.setItem(STORAGE_PI_BACKGROUND_CHAT, '1')
+  else window.localStorage.removeItem(STORAGE_PI_BACKGROUND_CHAT)
+  window.dispatchEvent(new Event(PI_BACKGROUND_CHAT_CHANGED))
 }
 
 export const vfetch = async (path: string, opts: RequestInit = {}): Promise<Response> => {

@@ -38,6 +38,7 @@ export function createReplyBatch({
   }
 
   return {
+    hasPending(sessionId: string) { return dispatching || pending.has(sessionId) },
     arm(sessionId: string) {
       const now = Date.now()
       if (composingSession && composingSession !== sessionId) pending.set(composingSession, now)

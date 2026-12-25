@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured, isPiReviewEnabled, setPiReviewEnabled } from '../../storage/vpsConfig'
+import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured, isPiReviewEnabled, setPiReviewEnabled, isPiBackgroundChatEnabled, setPiBackgroundChatEnabled } from '../../storage/vpsConfig'
 import { isPushSupported, isPushSubscribed, subscribePush, unsubscribePush } from '../../storage/webPush'
 
 export default function ServiceSettings({ className, title }: { className: string; title?: string }) {
@@ -7,6 +7,7 @@ export default function ServiceSettings({ className, title }: { className: strin
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
   const [piReviewEnabled, setPiReview] = useState(isPiReviewEnabled)
+  const [piBackground, setPiBackground] = useState(isPiBackgroundChatEnabled)
   const [pushEnabled, setPushEnabled] = useState(() => isPushSubscribed())
   const [pushBusy, setPushBusy] = useState(false)
 
@@ -53,6 +54,8 @@ export default function ServiceSettings({ className, title }: { className: strin
               saveVpsApiKey('')
               setPiReviewEnabled(false)
               setPiReview(false)
+              setPiBackgroundChatEnabled(false)
+              setPiBackground(false)
               setVpsUrl('')
               setVpsApiKey('')
               setVpsSaved(false)
@@ -71,6 +74,17 @@ export default function ServiceSettings({ className, title }: { className: strin
               setPiReview(enabled)
             }} />
             允许小机委托 Pi 检查代码
+          </label>
+        )}
+
+        {isVpsConfigured() && (
+          <label>
+            <input type="checkbox" checked={piBackground} onChange={(event) => {
+              const enabled = event.target.checked
+              setPiBackgroundChatEnabled(enabled)
+              setPiBackground(enabled)
+            }} />
+            让 Pi 在 VPS 后台回复（试验）
           </label>
         )}
 

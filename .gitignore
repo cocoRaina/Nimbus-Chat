@@ -43,3 +43,4 @@ vps/vapid.json
 vps/push_subscriptions.json
 vps/task-logs/
 vps/pi-review-jobs/
+vps/background-chat/

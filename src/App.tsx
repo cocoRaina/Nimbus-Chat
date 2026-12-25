@@ -1,3 +1,4 @@
+import { useBackgroundChat } from './chat/useBackgroundChat'
 import { createForegroundGate } from './navigation/foregroundGate'
 import { useReplyBatch } from './chat/useReplyBatch'
 import { useChatComposer } from './chat/useChatComposer'
@@ -1296,13 +1297,64 @@ const App = () => {
     setChatError,
   })
 
-  const { armBatchTimer, cancelBatchTimer, notifyComposerActivity } =
+  const { armBatchTimer, cancelBatchTimer, notifyComposerActivity, hasPendingBatch } =
     useReplyBatch(sendMessage, activeChatStreamRef, user?.id)
 
-  const { persistUserMessage, queueUserMessage, handleStopStreaming } = useChatComposer({
+  const { persistUserMessage, queueUserMessage: queueDeviceMessage, handleStopStreaming } = useChatComposer({
     user, messagesRef, sessionsRef, applySnapshot, activeChatStreamRef, setIsStreaming,
     armBatchTimer, cancelBatchTimer,
   })
+
+  const backgroundChat = useBackgroundChat(user?.id)
+  const { submit: submitBackgroundChat, hasPending: hasPendingBackgroundChat, cancel: cancelBackgroundChat } = backgroundChat
+  const backgroundSendQueue = useRef<Promise<void>>(Promise.resolve())
+  const queueUserMessage = useCallback<typeof queueDeviceMessage>((sessionId, content, options) => {
+    const send = async () => {
+      try {
+        const attachments = options?.attachments ?? []
+        const textFiles = attachments.filter((attachment) => attachment.type === 'file')
+        const eligible = content.trim().length > 0 && content.length <= 32000 && !options?.callMode &&
+          !options?.silent && textFiles.length === attachments.length
+        if (eligible && !activeChatStreamRef.current && !hasPendingBatch(sessionId)) {
+          const message = await submitBackgroundChat({
+            sessionId, content, attachments: textFiles,
+            model: resolveSessionModel(sessionId), reasoning: resolveSessionReasoning(sessionId),
+          })
+          if (message) {
+            cancelBatchTimer(sessionId)
+            cancelKeepalive()
+            applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, [message]))
+            return
+          }
+        }
+        if (!options?.silent && hasPendingBackgroundChat(sessionId)) {
+          throw new Error('这个会话还有后台消息待完成。请等它结束，或停止后再发送这条消息。')
+        }
+        await queueDeviceMessage(sessionId, content, options)
+      } catch (error) {
+        setChatError(error instanceof Error ? error.message : '发送消息失败。')
+        throw error
+      }
+    }
+    const pending = backgroundSendQueue.current.then(send)
+    backgroundSendQueue.current = pending.catch(() => {})
+    return pending
+  }, [applySnapshot, cancelBatchTimer, cancelKeepalive, hasPendingBackgroundChat, queueDeviceMessage,
+    hasPendingBatch, resolveSessionModel, resolveSessionReasoning, submitBackgroundChat])
+
+  const activeBackgroundJob = backgroundChat.jobs.find((job) =>
+    job.sessionId === activeChatSessionId && (job.status === 'running' || job.status === 'queued'),
+  )
+  const hasUnconfirmedBackground = backgroundChat.unconfirmed.some(({ turn }) => turn.sessionId === activeChatSessionId)
+  const latestBackgroundJob = backgroundChat.jobs.filter((job) => job.sessionId === activeChatSessionId).at(-1)
+  const backgroundJobText = hasUnconfirmedBackground ? '正在确认 VPS 是否收到消息…'
+    : activeBackgroundJob?.status === 'running' ? '小机正在 VPS 上回复，可以继续发消息'
+    : activeBackgroundJob ? '已排队，等小机回完上一条'
+    : latestBackgroundJob && ['error', 'timed_out', 'interrupted'].includes(latestBackgroundJob.status)
+      ? latestBackgroundJob.error : undefined
+  const stopBackgroundReply = activeBackgroundJob
+    ? () => { void cancelBackgroundChat(activeBackgroundJob.id).catch((error) => setChatError(error.message)) }
+    : undefined
 
   // Triggered by the "手动压缩对话" button in the chat header. Runs the
   // same compressIfNeeded path that auto-compression uses, but with
@@ -1489,6 +1541,10 @@ const App = () => {
         (m) => m.id === assistantMessageId || m.clientId === assistantMessageId,
       )
       if (!target || target.role !== 'assistant') return
+      if (hasPendingBackgroundChat(target.sessionId)) {
+        setChatError('请先停止后台回复，再重新生成这条消息。')
+        return
+      }
       const sessionMessages = all
         .filter((m) => m.sessionId === target.sessionId)
         .sort(
@@ -1513,7 +1569,7 @@ const App = () => {
       // Re-stream using the existing user message (skipUser = true)
       await sendMessage(target.sessionId, priorUser.content, { skipUser: true })
     },
-    [sendMessage, cancelBatchTimer, deleteChatMessages],
+    [sendMessage, cancelBatchTimer, deleteChatMessages, hasPendingBackgroundChat],
   )
 
   const editUserMessage = useCallback(
@@ -1525,6 +1581,10 @@ const App = () => {
         (m) => m.id === userMessageId || m.clientId === userMessageId,
       )
       if (!target || target.role !== 'user') return false
+      if (hasPendingBackgroundChat(target.sessionId)) {
+        setChatError('请先停止后台回复，再编辑这条消息。')
+        return false
+      }
       const sessionMessages = all
         .filter((m) => m.sessionId === target.sessionId)
         .sort(
@@ -1543,7 +1603,7 @@ const App = () => {
       await sendMessage(target.sessionId, trimmed)
       return true
     },
-    [sendMessage, cancelBatchTimer, deleteChatMessages],
+    [sendMessage, cancelBatchTimer, deleteChatMessages, hasPendingBackgroundChat],
   )
 
   const removeMessage = useCallback(
@@ -1745,6 +1805,8 @@ const App = () => {
                 sessionsReady={sessionsReady}
                 isStreaming={isStreaming}
                 onStopStreaming={handleStopStreaming}
+                backgroundJobText={backgroundJobText}
+                onStopBackgroundReply={stopBackgroundReply}
                 onComposerActivity={notifyComposerActivity}
                 onOpenDrawer={() => setDrawerOpen(true)}
                 onCloseDrawer={() => setDrawerOpen(false)}
@@ -1986,6 +2048,8 @@ const ChatRoute = ({
   sessionsReady,
   isStreaming,
   onStopStreaming,
+  backgroundJobText,
+  onStopBackgroundReply,
   onComposerActivity,
   onOpenDrawer,
   onCloseDrawer,
@@ -2028,6 +2092,8 @@ const ChatRoute = ({
   sessionsReady: boolean
   isStreaming: boolean
   onStopStreaming: () => void
+  backgroundJobText?: string
+  onStopBackgroundReply?: () => void
   onComposerActivity: () => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
@@ -2219,6 +2285,8 @@ const ChatRoute = ({
         }
         isStreaming={isStreaming}
         onStopStreaming={onStopStreaming}
+        backgroundJobText={backgroundJobText}
+        onStopBackgroundReply={onStopBackgroundReply}
         onComposerActivity={onComposerActivity}
         enabledModels={enabledModels}
         defaultModel={defaultModel}
