@@ -1,0 +1,62 @@
+/* Relay presets: saved custom relays you can switch between with one tap. */
+.relay-preset-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relay-preset-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.relay-preset-apply {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 8px rgb(47 68 96 / 9%);
+  cursor: pointer;
+  text-align: left;
+}
+
+.relay-preset-apply:hover {
+  background: #EFF4FA;
+}
+
+.relay-preset-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.relay-preset-url {
+  font-size: 11px;
+  color: var(--ab-accent);
+  word-break: break-all;
+}
+
+.relay-preset-delete {
+  flex: 0 0 auto;
+  width: 36px;
+  border: 1px solid #DCE7F2;
+  border-radius: 8px;
+  background: #fff;
+  color: #9a3412;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.relay-preset-delete:hover {
+  background: #fff7ed;
+}
+

@@ -25,7 +25,7 @@
 
 ## 代码入口
 
-- vps/index.js 组装路由。独立的 *Routes.js 分别管理浏览器、MCP、Curwe、沙箱、唤醒、定时任务、工作日记、代码工具、语音、命令任务和推送通知。鉴权、风险分级和脱敏在 requestPolicy.js。状态文件仍位于原路径。
+- vps/index.js 组装路由。approvalRoutes.js 管审批，filePolicy.js 管路径，wakeScheduler.js 定时唤醒。后台工具清单见 src/tools/registry.ts，执行入口见 vps/backgroundChatTools.mjs。独立的 *Routes.js 分别管理浏览器、MCP、Curwe、沙箱、唤醒、定时任务、工作日记、代码工具、语音、命令任务和推送通知。鉴权、风险分级和脱敏在 requestPolicy.js。状态文件仍位于原路径。
 - backgroundChat.js 负责鉴权、上下文校验与云端写回。backgroundChatQueue.js 负责串行执行、去重和恢复。backgroundChatModel.mjs 复用现有 modelClient.mjs。
 - 前端 useBackgroundChat.ts 维护待确认任务。useReplyBatch.ts 控制连发。ChatPage.tsx 按消息编号显示回执。
 

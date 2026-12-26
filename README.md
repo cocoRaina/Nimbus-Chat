@@ -31,7 +31,7 @@
 
 ## 📚 专题文档
 
-[聊天与 VPS 代码导读](docs/chat-architecture.md) · [后台文字回复配置与验收](docs/background-chat.md)。默认前台回复，开启后台后，等最新消息显示双勾再退出。
+[按任务找代码](AGENTS.md) · [UI 地图](docs/ui-map.md) · [聊天与 VPS 代码导读](docs/chat-architecture.md) · [后台文字回复配置与验收](docs/background-chat.md)。默认前台回复，开启后台后，等最新消息显示双勾再退出。
 
 长篇内容都拆到 `docs/` 下，README 只留功能清单和使用说明：
 
@@ -464,7 +464,7 @@ Codex Studio 已从 VPS 网关移除。已部署的 VPS 要拉取新版并重启
 
 ```
 vps/                           # VPS 后端服务（Express API + pm2，工具服务端与 MCP 桥接）
-│   ├── index.js               # 启动、挂载路由、审批、文件与服务管理
+│   ├── index.js               # 启动、挂载路由、文件与服务管理。审批见 approvalRoutes.js
 │   ├── requestPolicy.js       # 身份校验、风险分级、输出脱敏
 │   ├── *Routes.js             # 按功能组织的 Express 路由
 │   ├── backgroundChat.js      # 后台聊天 API 和云端写回
@@ -477,7 +477,7 @@ src/
 ├── ChatRoutes.tsx             # 登录保护、最近会话跳转、聊天页参数
 ├── chat/                      # 发消息、召回、历史组装、流式解析、工具与后台任务
 ├── tools/
-│   └── definitions.ts         # 所有 TOOL_* schema 定义（拆出来减肥 App.tsx）
+│   └── definitions.ts         # 汇出 schemas/，工具范围和顺序见 registry.ts
 ├── plugins/
 │   ├── MediaControlPlugin.ts  # 自定义 MediaControl 原生插件 TS 桥（control_media 发媒体键）
 │   └── EnvState.ts            # 自定义 EnvState 原生插件 TS 桥（读铃声/音频输出/网络 + 申请蓝牙名权限）
@@ -497,7 +497,7 @@ src/
 │   ├── MoodOverlay.tsx        # 聊天页 💗 点开的情绪浮层（贪嗔痴念进度条 + 实时心率/体温/和弦色 + tone + 历史 + 开关，浅蓝色系，只读）
 │   └── LocalAvatar.tsx        # 头像上传（SettingsPage 可折叠头像区，存 IndexedDB，256px JPEG 压缩）
 ├── pages/
-│   ├── ChatPage.tsx           # 聊天交互、输入、滚动、弹层
+│   ├── ChatPage.tsx           # 组装聊天页，面板和交互见 chat/
 │   ├── ChatMessageRow.tsx     # 气泡、时间分隔、回执与工具卡片
 │   ├── SettingsPage.tsx       # 分类设置、模型与 API、压缩与记忆提取配置
 │   ├── MemoryVaultPage.tsx    # 记忆库多 tab（记忆/日记/交接信/时间轴/随笔/相册/玩具库，内联编辑 + 分页；随笔=沈暮随笔本，四位码锁）
@@ -529,7 +529,7 @@ src/
 │   ├── dailyMood.ts           # 每日心情：daily_moods 读写（todayMoodDate/fetchDailyMoods/upsertMyMood，纯文字）
 │   ├── assistantPersona.ts    # 助手显示名（默认"沈暮"，可在聊天点头部名字改）
 │   ├── moodSystem.ts          # 情绪系统：贪嗔痴念四相动力学 + <<MOOD>> 自评解析 + 生理体征/和弦推算 + 旁白/规则生成 + 三层持久化
-│   ├── supabaseSync.ts        # 远程 CRUD（sessions/messages/checkins/overrides）
+│   ├── supabaseSync.ts        # 汇出 chatSync、memorySync、journalSync、momentSync、wellnessSync
 │   ├── supabaseConfig.ts      # 本地 Supabase URL/key 配置
 │   ├── sandbox.ts             # 代码沙盒（带 https/http 协议校验）
 │   ├── statusBar.ts           # Android StatusBar 跟随页面 bg

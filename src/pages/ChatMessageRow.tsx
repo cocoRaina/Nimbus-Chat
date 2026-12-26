@@ -156,8 +156,7 @@ type MessageRowProps = {
   // Telegram 式表情回应：挂在这条（user）消息气泡上的 emoji，由 ChatPage 从
   // 后续 assistant 消息的 [react:…] 令牌归属而来。
   reaction?: string
-  // 发送状态（仅最新一条 user 消息）：写云端期间显示转动的小时钟；
-  // 落库后不再显示任何标记（✓✓ 已按用户要求移除）。
+  // 最新待发送消息显示时钟。单勾表示已存云端，双勾表示 VPS 已接单。
   tick?: 'sending' | 'failed' | 'sent' | 'accepted'
   onStartLongPress: (event: ReactPointerEvent<HTMLDivElement>, messageId: string) => void
   onCancelLongPress: () => void
@@ -168,7 +167,7 @@ type MessageRowProps = {
 }
 
 // 发送中的小时钟：两根指针绕表心转（SMIL，旋转中心写死 12,12，不依赖
-// transform-box）。转 sent 后同位换成 ✓✓（Tidal Echo 的做法）。
+// transform-box）。确认保存后由回执图标替换。
 const SendingClock = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
     <circle cx="12" cy="12" r="8.2" />

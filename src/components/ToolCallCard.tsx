@@ -1,3 +1,4 @@
+import { toolsByName } from '../tools/registry'
 import { memo, useState } from 'react'
 import './ToolCallCard.css'
 
@@ -8,97 +9,11 @@ type ToolCallRecord = {
   duration_ms?: number
 }
 
-const TOOL_ICONS: Record<string, string> = {
-  search_memory: '🔍',
-  memory_bookmark: '🔖',
-  search_handoff: '📜',
-  web_search: '🌐',
-  add_memory: '📝',
-  write_diary: '📔',
-  write_handoff_letter: '✉️',
-  schedule_proactive_message: '⏰',
-  log_health: '💗',
-  log_period: '🩸',
-  delete_period: '🗑️',
-  write_essay: '✍️',
-  read_essays: '📖',
-  set_essay_lock: '🔒',
-  search_4o_archive: '📼',
-  add_timeline_event: '📍',
-  run_code: '🧪',
-  post_moment: '🫧',
-  browse_moments: '👀',
-  reply_moment: '💬',
-  search_chat_history: '🗂',
-  // ── Agent / VPS tools (小机 的"手") ──
-  vps_status: '🖥',
-  vps_exec: '⚡',
-  vps_exec_async: '🚀',
-  vps_service_restart: '♻️',
-  vps_file_read: '📄',
-  vps_file_write: '💾',
-  vps_code_search: '🔎',
-  vps_code_find: '🗂',
-  vps_code_edit: '✏️',
-  vps_git_status: '🔀',
-  vps_exec_sql: '🗄',
-  vps_browse: '🌐',
-  vps_llm_call: '🤖',
-  vps_task_status: '📋',
-  vps_task_kill: '🛑',
-  curwe_list_tools: '🧰',
-  curwe_tool: '🧰',
-}
-
-const TOOL_LABELS: Record<string, string> = {
-  search_memory: '搜索记忆',
-  memory_bookmark: '记忆书签',
-  search_handoff: '搜交接信',
-  web_search: '联网搜索',
-  add_memory: '记下来',
-  write_diary: '写日记',
-  write_handoff_letter: '写交接信',
-  schedule_proactive_message: '预约主动消息',
-  log_health: '记录健康',
-  log_period: '记录经期',
-  delete_period: '删经期记录',
-  write_essay: '写随笔',
-  read_essays: '翻随笔',
-  set_essay_lock: '设随笔锁',
-  search_4o_archive: '翻和4o的旧对话',
-  add_timeline_event: '加时间轴',
-  run_code: '运行代码',
-  write_chat_file: '生成文件',
-  manage_checklist: '备忘录',
-  post_moment: '发 Moment',
-  browse_moments: '翻 Moments',
-  reply_moment: '回 Moment',
-  search_chat_history: '搜聊天原文',
-  // ── Agent / VPS tools ──
-  vps_status: '服务器状态',
-  vps_exec: '执行命令',
-  vps_exec_async: '后台任务',
-  vps_service_restart: '重启服务',
-  vps_file_read: '读文件',
-  vps_file_write: '写文件',
-  vps_code_search: '搜代码',
-  vps_code_find: '找文件',
-  vps_code_edit: '改代码',
-  vps_git_status: 'Git 状态',
-  vps_exec_sql: '数据库查询',
-  vps_browse: '浏览网页',
-  vps_llm_call: '子模型调用',
-  vps_task_status: '任务状态',
-  vps_task_kill: '停止任务',
-  curwe_list_tools: 'curwe 工具列表',
-  curwe_tool: 'curwe',
-}
-
 // MCP tools are named mcp__<serverId>__<tool>; show a plug + the tool name.
 const iconFor = (name: string): string =>
-  name.startsWith('mcp__') ? '🔌' : (TOOL_ICONS[name] ?? '🔧')
+  name.startsWith('mcp__') ? '🔌' : (toolsByName.get(name)?.icon ?? '🔧')
 const labelFor = (name: string): string =>
-  TOOL_LABELS[name] ?? (name.startsWith('mcp__') ? name.split('__').slice(2).join('__') || name : name)
+  toolsByName.get(name)?.label ?? (name.startsWith('mcp__') ? name.split('__').slice(2).join('__') || name : name)
 
 function extractPreview(name: string, args: Record<string, unknown>): string {
   if (name === 'search_memory' || name === 'search_handoff' || name === 'web_search' || name === 'search_4o_archive') {

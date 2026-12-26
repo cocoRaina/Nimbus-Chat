@@ -1,0 +1,133 @@
+.settings-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: transparent;
+}
+
+.settings-shell.app-shell {
+  background: transparent;
+  overscroll-behavior: auto;
+}
+
+.settings-page {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 24px;
+  background: transparent;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: auto;
+}
+
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 0.6rem) 1.1rem 0.6rem;
+  /* 不透明纯色，理由见 index.css .page-header-bar（渐变透毛玻璃 → 顶栏发花）。 */
+  background: var(--ab-bg);
+  border-bottom: 1px solid var(--blue-divider);
+}
+
+.settings-header h1 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ab-deep);
+  letter-spacing: 0.02em;
+}
+
+.settings-header .ghost {
+  border: none;
+  background: transparent;
+  color: var(--ab-strong);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.header-spacer {
+  width: 40px;
+}
+
+.settings-loading {
+  padding: 24px 16px;
+  color: #8c8c8c;
+  font-size: 14px;
+}
+
+.settings-page .empty-state {
+  color: #7c7c7c;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid rgba(17, 24, 39, 0.08);
+}
+
+.settings-section {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: transparent;
+}
+
+.section-title {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    'icon title'
+    'icon subtitle';
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+}
+
+.section-icon {
+  grid-area: icon;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(152, 181, 216, 0.15);
+  color: var(--ab-strong);
+  font-size: 18px;
+}
+
+.section-title h2 {
+  grid-area: title;
+  margin: 0;
+  font-size: 15px;
+  color: var(--ab-deep);
+  font-weight: 600;
+}
+
+.section-title p {
+  grid-area: subtitle;
+  margin: 0;
+  color: var(--ab-accent);
+  font-size: 12px;
+}
+
+.nested-prompt-title {
+  margin-top: 8px;
+}
+
+/* 合并板块里的分隔小标题（如「生成 & 思考」里的思考链、「人设 & 主页文案」里的各子块） */
+.settings-subhead {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(197, 214, 236, 0.5);
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: inherit;
+}
+

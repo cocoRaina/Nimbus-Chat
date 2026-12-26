@@ -1,6 +1,6 @@
 # 文档地图
 
-> Nimbus 的文档都在这。新窗口先读根目录 [CLAUDE.md](../CLAUDE.md) 速览，再按需进下面的专题。
+> Nimbus 的文档都在这。先看[任务入口](../AGENTS.md)，改界面直接查 [UI 地图](ui-map.md)。
 
 ## 通用 / 跨功能
 

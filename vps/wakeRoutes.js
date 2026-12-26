@@ -1,5 +1,4 @@
 const { createClient } = require('@supabase/supabase-js')
-const cron = require('node-cron')
 const { runWake } = require('./autonomousWake')
 
 function mountWakeRoutes(app, { authenticate, logOp }) {
@@ -27,21 +26,6 @@ function mountWakeRoutes(app, { authenticate, logOp }) {
     } catch (err) {
       console.error('[wake] 未捕获异常:', err)
       res.status(500).json({ ran: false, error: err.message })
-    }
-  })
-
-  let wakeRunning = false
-  cron.schedule('*/10 * * * *', async () => {
-    if (wakeRunning) { console.log('[wake-cron] 上一轮还没跑完，跳过'); return }
-    wakeRunning = true
-    try {
-      const result = await runWake()
-      if (result.ran) console.log(`[wake-cron] 跑完: ${result.note}`)
-      else console.log(`[wake-cron] 跳过: ${result.skipped || result.error || '?'}`)
-    } catch (err) {
-      console.error('[wake-cron] 异常:', err)
-    } finally {
-      wakeRunning = false
     }
   })
 

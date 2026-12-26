@@ -7,7 +7,7 @@
 | 现象或改动 | 先读 | 核对内容 |
 |---|---|---|
 | 点 Chat、切会话、返回 | [ChatRoutes.tsx](../src/ChatRoutes.tsx)、[App.tsx](../src/App.tsx) | 路由选择、历史合并、当前会话 |
-| 输入、长按、附件、滚动 | [ChatPage.tsx](../src/pages/ChatPage.tsx) | 输入和手势保留在页面 |
+| 输入、长按、附件、滚动 | [ChatPage.tsx](../src/pages/ChatPage.tsx) | 按 [UI 地图](ui-map.md) 定位 chat/ 下的组件和交互 |
 | 气泡、时间、文件卡片、勾 | [ChatMessageRow.tsx](../src/pages/ChatMessageRow.tsx) | 按 clientId 匹配任务的 batchMessageIds，不能只看会话是否忙 |
 | 连发、用户消息写入 | [useChatComposer.ts](../src/chat/useChatComposer.ts)、[replyBatch.ts](../src/chat/replyBatch.ts) | 区分本地预览、服务端消息行、连发等待和后台确认 |
 | 回复发起 | [useChatSend.ts](../src/chat/useChatSend.ts) | 组织召回、快照、压缩和历史。后台确认不明时保留任务编号，避免重复直连 |
@@ -18,12 +18,18 @@
 | 工具调用 | [executeChatTool.ts](../src/chat/executeChatTool.ts)、[executeCompanionTool.ts](../src/chat/executeCompanionTool.ts)、[toolDigest.ts](../src/chat/toolDigest.ts) | 工具分发、共享陪伴逻辑和保存后回放的摘要分别维护 |
 | 回复保存 | [saveAssistantReply.ts](../src/chat/saveAssistantReply.ts)、[supabaseSync.ts](../src/storage/supabaseSync.ts) | 前台先写本地，后台直接写云端。会话时间更新失败不能触发用户消息重复插入 |
 
+## 工具和存储
+
+- [工具定位](features/tools.md) 支持中英文查询。前台运维调用在 [executeVpsTool.ts](../src/chat/executeVpsTool.ts)，后台可用范围以 [registry.ts](../src/tools/registry.ts) 为准。
+- supabaseSync.ts 保留原导入路径。会话、记忆、日记与时间轴、动态、健康数据分别在 chatSync、memorySync、journalSync、momentSync、wellnessSync。
+- conversationCompression.ts 选择压缩窗口，compressionCache.ts 读写摘要缓存，summarizer.ts 请求摘要模型。
+
 ## VPS 按职责查找
 
-- [index.js](../vps/index.js) 加载配置、组装路由，保留审批、文件、数据库和服务重启。环境变量加载后再加载 [requestPolicy.js](../vps/requestPolicy.js)。
+- [index.js](../vps/index.js) 加载配置、组装路由，保留文件、数据库和服务重启。[approvalRoutes.js](../vps/approvalRoutes.js) 管审批队列及获批操作，[filePolicy.js](../vps/filePolicy.js) 管路径。环境变量加载后再加载 [requestPolicy.js](../vps/requestPolicy.js)。
 - [execRoutes.js](../vps/execRoutes.js) 管理同步、异步及独立进程任务。清理审批记录可能替换数组，使用 getPendingOps 读取最新队列。
 - [notificationRoutes.js](../vps/notificationRoutes.js) 管理通知、订阅和 Curwe 完成事件。推送和后台计算分别运行，推送失败不代表回复失败。
-- [wakeRoutes.js](../vps/wakeRoutes.js) 调度自主唤醒。[schedulesRoutes.js](../vps/schedulesRoutes.js) 管理动态计划。其他入口按 browser、mcp、curwe、sandbox、journal、code、voice 对应同目录的 Routes.js 文件。
+- [wakeRoutes.js](../vps/wakeRoutes.js) 提供状态和手动唤醒接口，[wakeScheduler.js](../vps/wakeScheduler.js) 负责定时触发。[schedulesRoutes.js](../vps/schedulesRoutes.js) 管理动态计划。其他入口按 browser、mcp、curwe、sandbox、journal、code、voice 对应同目录的 Routes.js 文件。
 - [useBackgroundChat.ts](../src/chat/useBackgroundChat.ts) 管理手机端待确认任务。[backgroundChat.js](../vps/backgroundChat.js) 校验身份、确认用户消息并保存回复。[backgroundChatQueue.js](../vps/backgroundChatQueue.js) 串行执行、去重和恢复。[backgroundChatModel.mjs](../vps/backgroundChatModel.mjs) 复用唤醒协议适配，工具范围以 [backgroundChatTools.mjs](../vps/backgroundChatTools.mjs) 为准。
 
 ## 验证

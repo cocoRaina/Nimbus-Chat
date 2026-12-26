@@ -1,0 +1,246 @@
+/* ── Thinking + tool chain, pulled OUT of the reply bubble ──────────────
+   Rendered as a standalone section above 小机's reply bubble so long agent
+   runs use the full column width and the bubble holds only the words. */
+.message-flow--outer {
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 5px;
+}
+.message-flow--outer .tool-calls-section { width: 100%; }
+.message-flow--outer .reasoning-panel { margin-bottom: 0; }
+
+/* Reserve an avatar column at the outside edge of each conversation bubble. */
+.message {
+  --message-avatar-size: 32px;
+  --message-avatar-gap: 8px;
+  --message-avatar-column: calc(var(--message-avatar-size) + var(--message-avatar-gap));
+}
+.message.in .bubble { margin-inline-start: var(--message-avatar-column); }
+.message.out .bubble { margin-inline-end: var(--message-avatar-column); }
+.message.in .bubble-reaction { margin-inline-start: calc(var(--message-avatar-column) + 8px); }
+.message.out .bubble-reaction { margin-inline-end: calc(var(--message-avatar-column) + 8px); }
+.message.out .msg-tick { margin-inline-end: var(--message-avatar-column); }
+.message .bubble:not(.is-sticker) { max-width: min(78%, calc(100% - var(--message-avatar-column))); }
+.message .bubble.is-sticker { max-width: calc(100% - var(--message-avatar-column)); }
+.message-avatar {
+  position: absolute;
+  top: 0;
+  width: var(--message-avatar-size);
+  height: var(--message-avatar-size);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--blue-border);
+  border-radius: 50%;
+  background: var(--blue-light);
+  color: var(--blue-muted);
+  pointer-events: none;
+}
+.message.in .message-avatar { inset-inline-start: calc(-1 * var(--message-avatar-column)); }
+.message.out .message-avatar { inset-inline-end: calc(-1 * var(--message-avatar-column)); }
+.message-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.message-avatar svg { width: 19px; height: 19px; }
+@media (max-width: 560px) {
+  .message .bubble:not(.is-sticker) { max-width: min(86%, calc(100% - var(--message-avatar-column))); }
+}
+
+
+.message .bubble.bubble-images {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.message-image-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message.out .message-image-list { justify-content: flex-end; }
+.message-image-list .message-attachment-image { max-width: min(100%, 240px); }
+
+.chat-bookmark-anchor { display: block; scroll-margin-top: 12px; }
+.chat-bookmark-anchor + .message { outline: 1px solid var(--blue-border); border-radius: 12px; }
+.chat-bookmark-notice {
+  position: fixed;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  bottom: calc(86px + env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: var(--blue-light);
+  color: var(--blue-ink);
+  z-index: 60;
+  font-size: 13px;
+}
+.chat-recall-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.attachment-preview-item--file {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 4px;
+  width: 132px;
+  padding: 8px 24px 8px 8px;
+  background: var(--ab-surface);
+}
+
+.attachment-preview-item--file > span,
+.chat-file-card__copy > strong {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-file-card__download {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(240px, 58vw);
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-file-card__download > svg {
+  flex: none;
+}
+
+.chat-file-card__copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.chat-file-card__copy > small {
+  opacity: .7;
+}
+
+.chat-file-error {
+  margin: 4px 8px;
+  font-size: .85rem;
+  color: var(--text-main, var(--ab-deep));
+}
+
+.chat-page.chat-theme-wallpaper::before {
+  opacity: 1;
+  background: var(--chat-theme-background, transparent) var(--chat-theme-wallpaper, none) center / cover;
+}
+
+.chat-theme-surface .message.in .theme-message-bubble {
+  --theme-bubble-text: var(--chat-theme-in-text, var(--bubble-in-text));
+  --theme-bubble-image: var(--chat-theme-in-image, none);
+  --theme-bubble-slice: var(--chat-theme-in-slice, 100%);
+  --theme-bubble-edges: var(--chat-theme-in-edges, 0);
+  --theme-bubble-padding: var(--chat-theme-in-padding, 10px 14px);
+  --theme-bubble-bg: var(--chat-theme-in-bg, var(--bubble-in-bg));
+  --theme-bubble-shadow: var(--chat-theme-in-shadow, 0 2px 6px rgba(42, 61, 82, 0.06));
+}
+
+.chat-theme-surface .message.out .theme-message-bubble {
+  --theme-bubble-text: var(--chat-theme-out-text, var(--bubble-out-text));
+  --theme-bubble-image: var(--chat-theme-out-image, none);
+  --theme-bubble-slice: var(--chat-theme-out-slice, 100%);
+  --theme-bubble-edges: var(--chat-theme-out-edges, 0);
+  --theme-bubble-padding: var(--chat-theme-out-padding, 10px 14px);
+  --theme-bubble-bg: var(--chat-theme-out-bg, var(--bubble-out-bg));
+  --theme-bubble-shadow: var(--chat-theme-out-shadow, 0 2px 6px rgba(42, 61, 82, 0.08));
+}
+
+.chat-theme-surface .message.in .theme-message-bubble + .theme-message-bubble,
+.chat-theme-surface .message.in.group-with-previous .theme-message-bubble {
+  --theme-bubble-image: var(--chat-theme-in-group-image, var(--chat-theme-in-image, none));
+  --theme-bubble-slice: var(--chat-theme-in-group-slice, var(--chat-theme-in-slice, 100%));
+  --theme-bubble-edges: var(--chat-theme-in-group-edges, var(--chat-theme-in-edges, 0));
+  --theme-bubble-padding: var(--chat-theme-in-group-padding, var(--chat-theme-in-padding, 10px 14px));
+  --theme-bubble-bg: var(--chat-theme-in-group-bg, var(--chat-theme-in-bg, var(--bubble-in-bg)));
+  --theme-bubble-shadow: var(--chat-theme-in-group-shadow, var(--chat-theme-in-shadow, 0 2px 6px rgba(42, 61, 82, 0.06)));
+}
+
+.chat-theme-surface .message.out .theme-message-bubble + .theme-message-bubble,
+.chat-theme-surface .message.out.group-with-previous .theme-message-bubble {
+  --theme-bubble-image: var(--chat-theme-out-group-image, var(--chat-theme-out-image, none));
+  --theme-bubble-slice: var(--chat-theme-out-group-slice, var(--chat-theme-out-slice, 100%));
+  --theme-bubble-edges: var(--chat-theme-out-group-edges, var(--chat-theme-out-edges, 0));
+  --theme-bubble-padding: var(--chat-theme-out-group-padding, var(--chat-theme-out-padding, 10px 14px));
+  --theme-bubble-bg: var(--chat-theme-out-group-bg, var(--chat-theme-out-bg, var(--bubble-out-bg)));
+  --theme-bubble-shadow: var(--chat-theme-out-group-shadow, var(--chat-theme-out-shadow, 0 2px 6px rgba(42, 61, 82, 0.08)));
+}
+
+.chat-theme-surface .message:is(.in, .out) .theme-message-bubble {
+  padding: var(--theme-bubble-padding);
+  color: var(--theme-bubble-text);
+  background: var(--theme-bubble-bg);
+  box-shadow: var(--theme-bubble-shadow);
+  border-image: var(--theme-bubble-image) var(--theme-bubble-slice) fill / var(--theme-bubble-edges) stretch;
+}
+
+.chat-theme-surface .theme-message-bubble .assistant-markdown,
+.chat-theme-surface .theme-message-bubble .assistant-markdown a,
+.chat-theme-surface .theme-message-bubble .voice-bar__txt-toggle { color: inherit; }
+
+.chat-theme-surface .theme-message-bubble :is(.voice-bar, .vrb-play, .vrb-transcript-btn) {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.chat-theme-surface .theme-message-bubble :is(.voice-bar, .vrb-play, .vrb-transcript-btn):active {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.chat-theme-surface .composer-line-row {
+  background-color: var(--chat-theme-composer, rgba(255, 255, 255, 0.92));
+  background-image: var(--chat-theme-composer-image, none);
+  background-size: cover;
+  background-position: center;
+}
+
+.chat-theme-surface .composer-docked .composer-line-row { border-radius: 16px; }
+.chat-theme-surface .composer-line-input,
+.chat-theme-surface .composer-hold-bar:not(:is(.composer-hold-bar--recording, .composer-hold-bar--cancel, :active)) .composer-hold-bar-text {
+  color: var(--chat-theme-composer-text, var(--text-main));
+}
+.chat-theme-surface .composer-line-row .composer-icon-btn { color: var(--chat-theme-composer-icon, var(--text-main)); }
+.chat-theme-surface .composer-send-btn:not(.composer-send-btn--stop):not(.composer-send-btn--recording) {
+  background: var(--chat-theme-send-color, var(--ab-grad));
+  color: var(--chat-theme-send-text, white);
+}
+
+.chat-background-job {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--glass-bg, #f4f8fc);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.chat-background-job button {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.msg-tick.accepted { color: var(--accent, #468bc5); }
+.msg-tick.sent svg, .msg-tick.accepted svg { display: block; }

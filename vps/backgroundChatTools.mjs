@@ -3,26 +3,13 @@ import { executeReadTool } from '../src/chat/executeReadTool.ts'
 import { buildToolResult } from '../src/chat/toolResult.ts'
 import { createCompanionStorage } from './companionStorage.mjs'
 import { createChatFile, maxChatFiles } from '../src/chat/chatFiles.ts'
-import {
-  TOOL_MANAGE_CHECKLIST, TOOL_SEARCH_MEMORY, TOOL_SEARCH_CHAT_HISTORY,
-  TOOL_WRITE_CHAT_FILE, TOOL_SCHEDULE_PROACTIVE,
-  TOOL_ADD_MEMORY, TOOL_MANAGE_MEMORY, TOOL_LIST_MEMORIES, TOOL_GARDEN_MEMORIES, TOOL_CHECK_MEMORY_HEALTH,
-  TOOL_MEMORY_BOOKMARK, TOOL_SEARCH_HANDOFF, TOOL_WRITE_LETTER, TOOL_WRITE_DIARY, TOOL_ADD_TIMELINE, TOOL_SEARCH_4O_ARCHIVE,
-  TOOL_GET_HEALTH_STATUS, TOOL_LOG_HEALTH, TOOL_LOG_PERIOD, TOOL_DELETE_PERIOD,
-  TOOL_POST_MOMENT, TOOL_BROWSE_MOMENTS, TOOL_REPLY_MOMENT, TOOL_WRITE_ESSAY, TOOL_READ_ESSAYS, TOOL_SET_ESSAY_LOCK,
-  TOOL_BROWSE_ALBUM, TOOL_LIST_PHOTOS, TOOL_SAVE_TO_ALBUM, TOOL_WEB_SEARCH, TOOL_WEB_FETCH, TOOL_SEARCH_STICKERS,
-} from '../src/tools/definitions.ts'
+import { backgroundTools } from '../src/tools/registry.ts'
 
+const cloudReads = backgroundTools('read')
+const companionSchemas = backgroundTools('companion')
+import { TOOL_MANAGE_CHECKLIST, TOOL_SEARCH_MEMORY, TOOL_SEARCH_CHAT_HISTORY, TOOL_WRITE_CHAT_FILE, TOOL_SCHEDULE_PROACTIVE } from '../src/tools/definitions.ts'
 const memoColumns = 'id,text,done'
 const text = (value, max = 800) => typeof value === 'string' ? value.trim().slice(0, max) : ''
-const cloudReads = [TOOL_SEARCH_HANDOFF, TOOL_WEB_SEARCH, TOOL_WEB_FETCH, TOOL_SEARCH_STICKERS]
-const companionSchemas = [
-  TOOL_ADD_MEMORY, TOOL_MANAGE_MEMORY, TOOL_LIST_MEMORIES, TOOL_GARDEN_MEMORIES, TOOL_CHECK_MEMORY_HEALTH,
-  TOOL_MEMORY_BOOKMARK, TOOL_WRITE_LETTER, TOOL_WRITE_DIARY, TOOL_ADD_TIMELINE, TOOL_SEARCH_4O_ARCHIVE,
-  TOOL_GET_HEALTH_STATUS, TOOL_LOG_HEALTH, TOOL_LOG_PERIOD, TOOL_DELETE_PERIOD,
-  TOOL_POST_MOMENT, TOOL_BROWSE_MOMENTS, TOOL_REPLY_MOMENT, TOOL_WRITE_ESSAY, TOOL_READ_ESSAYS, TOOL_SET_ESSAY_LOCK,
-  TOOL_BROWSE_ALBUM, TOOL_LIST_PHOTOS, TOOL_SAVE_TO_ALBUM,
-]
 const rows = ({ data, error }) => {
   if (error) throw new Error('云端工具请求失败。')
   return data
@@ -146,7 +133,8 @@ export function createBackgroundChatTools({
     return { ok: true, ...result }
   })
 
-  const tools = [memo, memory, searchChat, writeFile, schedule]
+  const workers = new Map([memo, memory, searchChat, writeFile, schedule].map(item => [item.name, item]))
+  const tools = backgroundTools('worker').map(schema => workers.get(schema.function.name))
   if (userDb) {
     const storage = createCompanionStorage(userDb, userId)
     for (const schema of cloudReads) {

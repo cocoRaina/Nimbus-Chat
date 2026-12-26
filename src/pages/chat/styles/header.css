@@ -1,0 +1,319 @@
+.chat-header {
+  display: flex;
+  align-items: center;
+  /* No space-between any more — the title sits to the right, hugging
+     the action buttons (per the LINE-style mock the user pointed
+     at). margin-left:auto on .header-title pushes it past any blank
+     space after the back button. */
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.chat-page .app-shell__header {
+  background: rgba(244, 248, 252, 0.92) !important;
+  background-image: none !important;
+}
+
+.chat-page .app-shell__header::before,
+.chat-page .app-shell__header::after {
+  background: none !important;
+}
+
+.chat-header .ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 6px 10px;
+}
+
+.chat-header .ghost:hover {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+/* LINE-style icon buttons in the chat header. Square-ish, ~36px,
+   centred glyph. The `chat-header .ghost` rule above gives them the
+   shared background + hover; this just locks the size + alignment. */
+.chat-header .ghost.chat-header-icon {
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* Circular Claude/syzygy avatar between the back button and the
+   "哥哥" (or renamed) title — same spot LINE puts the contact's
+   profile picture. */
+.chat-header-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* "正在输入…" subtitle when streaming. Lives directly under the
+   "哥哥" title in .header-title. */
+.chat-typing-subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(42, 61, 82, 0.6);
+}
+
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.chat-typing-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+  animation: chat-typing-dot 1.2s infinite ease-in-out both;
+}
+
+.chat-typing-dots i:nth-child(1) { animation-delay: -0.32s; }
+.chat-typing-dots i:nth-child(2) { animation-delay: -0.16s; }
+.chat-typing-dots i:nth-child(3) { animation-delay: 0s; }
+
+@keyframes chat-typing-dot {
+  0%, 80%, 100% {
+    transform: scale(0.7);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.header-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  /* Sits to the left, right next to the back button (LINE-style:
+     "← [avatar] name"). Actions get pushed to the far right via
+     margin-left:auto on .header-actions below. */
+  gap: 2px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.header-title h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.header-title .subtitle {
+  font-size: 12px;
+  color: var(--text-subtle);
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-actions {
+  position: relative;
+}
+
+.header-menu {
+  position: fixed;
+  z-index: 1500;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 320px;
+  min-width: 0;
+}
+
+.header-menu button {
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.header-menu button:hover {
+  background: #EFF4FA;
+}
+
+.header-menu button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.header-menu-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ab-accent);
+  text-transform: uppercase;
+  padding: 6px 12px 2px;
+}
+
+.header-menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: rgba(42, 61, 82, 0.08);
+}
+
+.header-menu-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  user-select: none;
+}
+
+.header-menu-toggle:hover {
+  background: #EFF4FA;
+}
+
+.header-menu-warning {
+  margin: -2px 12px 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.header-menu-toggle input[type='checkbox'] {
+  accent-color: var(--accent-strong, var(--ab-strong));
+  width: 16px;
+  height: 16px;
+}
+
+/* 上下文容量进度条 —— 挂在「手动压缩对话」按钮下面，实时显示当前上下文
+   离自动压缩阈值还有多满。数据是上一轮服务端真实 prompt_tokens。 */
+.ctx-meter {
+  margin: 2px 12px 6px;
+  padding: 8px 11px 9px;
+  border-radius: 10px;
+  background: #f4f8fd;
+  border: 1px solid #e6eef7;
+}
+.ctx-meter__labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--ab-deep, #2b4a6f);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.ctx-meter__nums {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: #64748b;
+}
+.ctx-meter__track {
+  height: 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.ctx-meter__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+}
+.ctx-meter--ok   .ctx-meter__fill { background: linear-gradient(90deg, #7fd0a8, #4caf82); }
+.ctx-meter--high .ctx-meter__fill { background: linear-gradient(90deg, #f2c879, #e0a03e); }
+.ctx-meter--full .ctx-meter__fill { background: linear-gradient(90deg, #f0a3a0, #d9635f); }
+.ctx-meter__hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #8497ab;
+}
+.ctx-meter--high .ctx-meter__hint { color: #b07c1e; }
+.ctx-meter--full .ctx-meter__hint { color: #b0413e; }
+
+/* Row variant used by the model dropdown in the header gear menu —
+   shares the toggle row's hit area and padding, but the trailing
+   element is a <select> instead of a checkbox. */
+.header-menu-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.header-menu-select:hover {
+  background: #EFF4FA;
+}
+.header-menu-select span {
+  flex-shrink: 0;
+}
+.header-menu-select select {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  text-overflow: ellipsis;
+  border: 1px solid #DCE7F2;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+  background: #fff;
+}
+
+@media (max-width: 560px) {
+  .header-menu-select {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .header-menu-select select {
+    flex: auto;
+    width: 100%;
+  }
+}
+

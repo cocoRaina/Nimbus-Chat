@@ -1,0 +1,165 @@
+/* Stickers (表情包) */
+.chat-sticker {
+  display: block;
+  max-width: 130px;
+  max-height: 130px;
+  width: auto;
+  height: auto;
+}
+.bubble.is-sticker {
+  background: transparent !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  border: none !important;
+  max-width: max-content;
+}
+.bubble.is-sticker .reasoning-panel {
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  background: var(--bubble-in-bg);
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(42, 61, 82, 0.08);
+}
+.bubble.is-sticker .message-flow {
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  background: var(--bubble-in-bg);
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(42, 61, 82, 0.08);
+}
+.sticker-missing {
+  color: var(--ab-accent);
+  font-size: 13px;
+}
+/* .sticker-tray replaced by .sticker-panel above */
+
+/* ── In-app camera modal ─────────────────────────────────────────── */
+.camera-modal {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+}
+.camera-preview {
+  flex: 1;
+  width: 100%;
+  object-fit: cover;
+}
+.camera-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 48px;
+  padding: 28px 0 36px;
+  background: #000;
+}
+.camera-shutter {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #fff;
+  border: 5px solid rgba(255,255,255,0.4);
+  outline: 3px solid #fff;
+  cursor: pointer;
+}
+.camera-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.15);
+  border: none;
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── 按住说话条（语音模式） ────────────────────────────────── */
+.composer-hold-bar {
+  flex: 1;
+  min-height: 38px;
+  border-radius: 19px;
+  background: rgba(42, 61, 82, 0.045);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  transition: background 0.15s ease;
+}
+
+.composer-hold-bar:active,
+.composer-hold-bar--recording {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.composer-hold-bar--sending {
+  background: rgba(120, 158, 200, 0.08);
+  border-color: rgba(120, 158, 200, 0.2);
+  cursor: default;
+}
+
+.composer-hold-bar-text {
+  font-size: 15px;
+  color: var(--text-main);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.composer-hold-bar--recording .composer-hold-bar-text {
+  color: #DC2626;
+  opacity: 0.9;
+}
+
+.composer-hold-bar--cancel {
+  background: rgba(88, 104, 120, 0.12);
+  border-color: rgba(88, 104, 120, 0.35);
+}
+
+.composer-hold-bar--cancel .composer-hold-bar-text {
+  color: var(--ab-ink);
+  opacity: 0.9;
+}
+
+/* ── Voice recording composer state ────────────────────────── */
+.composer-recording-indicator {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: #DC2626;
+  min-height: 36px;
+}
+
+.composer-recording-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #DC2626;
+  flex-shrink: 0;
+  animation: vrec-dot-blink 0.6s ease-in-out infinite alternate;
+}
+@keyframes vrec-dot-blink {
+  from { opacity: 1; }
+  to   { opacity: 0.3; }
+}
+
+.composer-recording-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 24px;
+}
+
+.composer-recording-label {
+  opacity: 0.75;
+}
+

@@ -2,61 +2,7 @@ import type { UserSettings } from '../types'
 import { vfetch, isVpsConfigured } from '../storage/vpsConfig'
 import { supabase } from '../supabase/client'
 import { getActiveProvider, getMsuicodeFormat, getRelayNoBreakpoints } from '../storage/apiProvider'
-import {
-  TOOL_SEARCH_MEMORY,
-  TOOL_MEMORY_BOOKMARK,
-  TOOL_SEARCH_HANDOFF,
-  TOOL_WEB_SEARCH,
-  TOOL_WEB_FETCH,
-  TOOL_READ_REPO_FILE,
-  TOOL_SEARCH_REPO_CODE,
-  TOOL_ADD_MEMORY,
-  TOOL_WRITE_DIARY,
-  TOOL_WRITE_LETTER,
-  TOOL_ADD_TIMELINE,
-  TOOL_BROWSE_MOMENTS,
-  TOOL_SEARCH_CHAT_HISTORY,
-  TOOL_LOG_PERIOD,
-  TOOL_DELETE_PERIOD,
-  TOOL_WRITE_ESSAY,
-  TOOL_READ_ESSAYS,
-  TOOL_SET_ESSAY_LOCK,
-  TOOL_SEARCH_4O_ARCHIVE,
-  TOOL_LOG_HEALTH,
-  TOOL_POST_MOMENT,
-  TOOL_REPLY_MOMENT,
-  TOOL_RUN_CODE,
-  TOOL_WRITE_CHAT_FILE,
-  TOOL_MANAGE_CHECKLIST,
-  TOOL_SCHEDULE_PROACTIVE,
-  TOOL_GET_DEVICE_STATE,
-  TOOL_MANAGE_MEMORY,
-  TOOL_LIST_MEMORIES,
-  TOOL_GARDEN_MEMORIES,
-  TOOL_CHECK_MEMORY_HEALTH,
-  TOOL_GET_HEALTH_STATUS,
-  TOOL_PLAY_MUSIC,
-  TOOL_CONTROL_MEDIA,
-  TOOL_GET_NOW_PLAYING,
-  TOOL_SEARCH_STICKERS,
-  TOOL_SAVE_TO_ALBUM,
-  TOOL_BROWSE_ALBUM,
-  TOOL_LIST_PHOTOS,
-  TOOL_SCHEDULE_CALL,
-  TOOL_TIDY_IMAGES,
-  TOOL_SAVE_TOY,
-  TOOL_VPS_BROWSE,
-  TOOL_VPS_STATUS,
-  TOOL_VPS_EXEC_SQL,
-  TOOL_VPS_FILE_READ,
-  TOOL_VPS_GIT_STATUS,
-  TOOL_VPS_FILE_WRITE,
-  TOOL_VPS_EXEC, TOOL_VPS_SERVICE_RESTART, TOOL_VPS_EXEC_ASYNC, TOOL_VPS_TASK_STATUS, TOOL_VPS_TASK_KILL,
-  TOOL_VPS_LLM_CALL, TOOL_VPS_SCHEDULE_CREATE, TOOL_VPS_SCHEDULE_LIST, TOOL_VPS_SCHEDULE_DELETE,
-  TOOL_VPS_NOTIFY, TOOL_VPS_JOURNAL_WRITE, TOOL_VPS_JOURNAL_READ,
-  TOOL_VPS_CODE_SEARCH, TOOL_VPS_CODE_FIND, TOOL_VPS_CODE_EDIT,
-  TOOL_CURWE_LIST_TOOLS, TOOL_CURWE_TOOL,
-} from '../tools/definitions'
+import { foregroundTools } from '../tools/registry'
 import { Capacitor } from '@capacitor/core'
 
 // MCP tools discovered from the VPS backend (each MCP server's tools/list),
@@ -407,43 +353,18 @@ export async function buildChatRequest({
       }
     }
   }
+  if (toolsEnabled || cloudToolsEnabled) {
+    requestBody.tools = foregroundTools({
+      cloud: Boolean(supabase), native: Capacitor.getPlatform() !== 'web', vps: isVpsConfigured(),
+    }, !cloudToolsEnabled)
+  }
   if (cloudToolsEnabled) {
-    requestBody.tools = [
-      TOOL_WRITE_CHAT_FILE,
-      TOOL_MANAGE_CHECKLIST,
-      TOOL_SEARCH_MEMORY,
-      TOOL_MEMORY_BOOKMARK,
-      TOOL_SEARCH_CHAT_HISTORY,
-      TOOL_SEARCH_HANDOFF,
-      TOOL_WEB_SEARCH,
-      TOOL_WEB_FETCH,
-      TOOL_READ_REPO_FILE,
-      TOOL_SEARCH_REPO_CODE,
-      TOOL_ADD_MEMORY,
-      TOOL_MANAGE_MEMORY,
-      TOOL_LIST_MEMORIES,
-      TOOL_GARDEN_MEMORIES,
-      TOOL_CHECK_MEMORY_HEALTH,
-      TOOL_GET_HEALTH_STATUS,
-      TOOL_WRITE_DIARY,
-      TOOL_WRITE_LETTER,
-      TOOL_ADD_TIMELINE,
-      TOOL_LOG_PERIOD,
-      TOOL_DELETE_PERIOD,
-      TOOL_LOG_HEALTH,
-      TOOL_RUN_CODE,
-      ...(supabase ? [TOOL_SEARCH_STICKERS, TOOL_POST_MOMENT, TOOL_BROWSE_MOMENTS, TOOL_REPLY_MOMENT, TOOL_SAVE_TO_ALBUM, TOOL_BROWSE_ALBUM, TOOL_LIST_PHOTOS, TOOL_SCHEDULE_CALL, TOOL_TIDY_IMAGES, TOOL_SAVE_TOY, TOOL_WRITE_ESSAY, TOOL_READ_ESSAYS, TOOL_SET_ESSAY_LOCK, TOOL_SEARCH_4O_ARCHIVE] : []),
-      ...(Capacitor.getPlatform() !== 'web' ? [TOOL_GET_DEVICE_STATE, TOOL_SCHEDULE_PROACTIVE, TOOL_PLAY_MUSIC, TOOL_CONTROL_MEDIA, TOOL_GET_NOW_PLAYING] : []),
-      ...(isVpsConfigured() ? [TOOL_VPS_BROWSE, TOOL_VPS_STATUS, TOOL_VPS_EXEC_SQL, TOOL_VPS_FILE_READ, TOOL_VPS_GIT_STATUS, TOOL_VPS_FILE_WRITE, TOOL_VPS_EXEC, TOOL_VPS_SERVICE_RESTART, TOOL_VPS_EXEC_ASYNC, TOOL_VPS_TASK_STATUS, TOOL_VPS_TASK_KILL, TOOL_VPS_LLM_CALL, TOOL_VPS_SCHEDULE_CREATE, TOOL_VPS_SCHEDULE_LIST, TOOL_VPS_SCHEDULE_DELETE, TOOL_VPS_NOTIFY, TOOL_VPS_JOURNAL_WRITE, TOOL_VPS_JOURNAL_READ, TOOL_VPS_CODE_SEARCH, TOOL_VPS_CODE_FIND, TOOL_VPS_CODE_EDIT, TOOL_CURWE_LIST_TOOLS, TOOL_CURWE_TOOL] : []),
-    ]
     // Merge in tools from the VPS's configured MCP servers (fetched
     // live from each server's tools/list, cached ~60s).
     if (isVpsConfigured()) {
       const mcpTools = await getMcpToolsCached()
       if (mcpTools.length) (requestBody.tools as unknown[]).push(...mcpTools)
     }
-  } else if (toolsEnabled) {
-    requestBody.tools = [TOOL_WRITE_CHAT_FILE, TOOL_MANAGE_CHECKLIST]
   }
   if (toolsEnabled) requestBody.tool_choice = 'auto'
   // Keep thinking ON for ALL iterations (not just iteration 1).
