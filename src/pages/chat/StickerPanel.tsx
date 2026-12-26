@@ -72,9 +72,16 @@ export function StickerPanel({
             </button>
           ) : null}
           <div className="sticker-panel__grid">
-            {activeStickerPack === '我的' ? (
-              <>
-                {stickers.map((s) => (
+            <button
+              type="button"
+              className="sticker-panel__add"
+              onClick={() => stickerInputRef.current?.click()}
+            >
+              <span className="sticker-panel__add-icon">＋</span>
+              <span className="sticker-panel__add-label">导入</span>
+            </button>
+            {activeStickerPack === '我的'
+              ? stickers.map((s) => (
                   <div key={s.name} className="sticker-panel__item">
                     <button
                       type="button"
@@ -93,19 +100,8 @@ export function StickerPanel({
                       ×
                     </button>
                   </div>
-                ))}
-                <button
-                  type="button"
-                  className="sticker-panel__add"
-                  onClick={() => stickerInputRef.current?.click()}
-                >
-                  <span className="sticker-panel__add-icon">＋</span>
-                  <span className="sticker-panel__add-label">导入</span>
-                </button>
-              </>
-            ) : (
-              <>
-                {(remoteStickerPacks?.get(activeStickerPack) ?? []).map((s: RemoteStickerEntry) => (
+                ))
+              : (remoteStickerPacks?.get(activeStickerPack) ?? []).map((s: RemoteStickerEntry) => (
                   <div key={s.name} className="sticker-panel__item">
                     <button
                       type="button"
@@ -125,16 +121,6 @@ export function StickerPanel({
                     </button>
                   </div>
                 ))}
-                <button
-                  type="button"
-                  className="sticker-panel__add"
-                  onClick={() => stickerInputRef.current?.click()}
-                >
-                  <span className="sticker-panel__add-icon">＋</span>
-                  <span className="sticker-panel__add-label">导入</span>
-                </button>
-              </>
-            )}
           </div>
         </div>
       ) : null}
