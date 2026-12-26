@@ -136,8 +136,9 @@ function requestBody(route, system, messages, tools, maxTokens, options) {
       } : { max_tokens: maxTokens, temperature: options?.temperature }),
     }
   }
-  return {
+  const native = {
     model, system,
+    ...(options?.userId ? { metadata: { user_id: options.userId } } : {}),
     messages: messages.map(({ role, content }) => ({
       role,
       content: role === 'user' && Array.isArray(content)
@@ -146,6 +147,18 @@ function requestBody(route, system, messages, tools, maxTokens, options) {
     })),
     max_tokens: maxTokens, temperature: options?.temperature ?? 0.8, tools, tool_choice: { type: 'auto' },
   }
+  if (options?.cacheMarkers) {
+    // Work on copies: follow-up requests replay the original provider response.
+    const cache_control = { type: 'ephemeral' }
+    if (tools.length) native.tools = [...tools.slice(0, -1), { ...tools.at(-1), cache_control }]
+    if (system) native.system = [{ type: 'text', text: system, cache_control }]
+    const last = native.messages.at(-1)
+    if (last?.role === 'user' && last.content) {
+      if (typeof last.content === 'string') last.content = [{ type: 'text', text: last.content, cache_control }]
+      else if (last.content.length) last.content = [...last.content.slice(0, -1), { ...last.content.at(-1), cache_control }]
+    }
+  }
+  return native
 }
 
 function parseArguments(value) {

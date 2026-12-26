@@ -31,7 +31,7 @@
 在仓库根目录使用 Node.js 24。安装前端和 vps 依赖后执行以下命令。
 
 ```sh
-node --test tests/replyParser.test.mjs tests/replyBatch.test.mjs tests/backgroundChat.test.cjs tests/vpsRoutes.test.cjs
+node --test tests/replyParser.test.mjs tests/replyBatch.test.mjs tests/backgroundChat.test.cjs tests/backgroundReceipts.test.mjs tests/vpsRoutes.test.cjs
 npm run build
 ```
 
@@ -40,3 +40,5 @@ npm run build
 ## 共用逻辑与差异
 
 后台文字回复和自主唤醒共用 [modelClient.mjs](../supabase/functions/autonomous_wake/modelClient.mjs)，由同一处处理历史角色、模型参数和工具结果回放。唤醒仍使用原来的参数默认值。前台保留流式请求和缓存适配。前后台共用工具记录和历史摘要，后台在执行前校验本轮工具调用编号。手机在确认接收后只缓存任务回执，不把草稿和运行中的工具详情放进回执缓存。尚未确认的任务仍需暂存请求正文用于重试。
+
+[backgroundReceipts.ts](../src/chat/backgroundReceipts.ts) 负责合并乱序回执、选择中转缓存模式。VPS 预检仅接受约定模式，前后台共用 [relayIdentity.ts](../src/chat/relayIdentity.ts) 中的兼容版本。具体配置见[后台部署说明](background-chat.md)。

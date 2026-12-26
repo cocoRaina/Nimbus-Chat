@@ -1,14 +1,24 @@
+import { CC_USER_AGENT } from '../src/chat/relayIdentity.ts'
 import { createModelClient, resolveWakeRoute } from '../supabase/functions/autonomous_wake/modelClient.mjs'
 
 export async function runBackgroundChat({
-  route, systemPrompt, history, input, tools, signal, onProgress, settings, fetchImpl = fetch,
+  route, userId, systemPrompt, history, input, tools, signal, onProgress, settings, fetchImpl = fetch,
 }) {
   const endpoint = resolveWakeRoute({
     provider: route.provider, format: route.format, defaultModel: route.model,
     relayBase: route.baseUrl, relayKey: route.apiKey, openRouterKey: route.apiKey,
   })
   if (endpoint.error) throw new Error(endpoint.error)
+  const relay = route.provider === 'relay' && endpoint.protocol === 'anthropic'
+  const cacheMode = relay ? route.cacheMode : undefined
+  if (cacheMode === 'cc' || cacheMode === 'cc-auto') {
+    endpoint.headers['User-Agent'] = CC_USER_AGENT
+    endpoint.headers['x-app'] = 'cli'
+  }
+  // Use only the authenticated owner, never an identifier from the request body.
+  if (relay && userId) endpoint.headers['x-session-id'] = userId
   const client = createModelClient(endpoint, 90000, fetchImpl, {
+    userId: relay ? userId : undefined, cacheMarkers: cacheMode === 'cc',
     signal, temperature: settings.temperature, reasoning: settings.reasoning,
   })
   const messages = [...history, { role: 'user', content: input }]

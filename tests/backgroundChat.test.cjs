@@ -422,3 +422,76 @@ test('wake defaults stay independent of chat settings for all three protocols', 
     }
   }
 })
+
+test('a lost HTTP receipt and a reconnected phone leave one persisted reply', async (t) => {
+  const express = require(require.resolve('express', { paths: [path.resolve(__dirname, '../vps')] }))
+  const { mountBackgroundChat } = require('../vps/backgroundChat')
+  const owner = randomUUID(), sessionId = randomUUID(), clientId = randomUUID()
+  const writes = []
+  let calls = 0
+  let resume
+  const gate = new Promise(resolve => { resume = resolve })
+  const relay = express()
+  relay.use(express.json())
+  relay.post('/v1/messages', async (req, res) => {
+    calls++
+    await gate
+    res.json({ content: [{ type: 'text', text: 'saved' }] })
+  })
+  async function serve(app) {
+    const server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => { resume(); server.closeAllConnections(); server.close() })
+    return 'http://127.0.0.1:' + server.address().port
+  }
+  const baseUrl = await serve(relay)
+  const db = {
+    auth: { getUser: async () => ({ data: { user: { id: owner } } }) },
+    from(table) {
+      const row = { role: 'user', content: 'hi', client_id: clientId, created_at: new Date().toISOString() }
+      return {
+        select() { return this }, eq() { return this }, in() { return this },
+        delete() { return this }, lte() { return this }, update() { return this },
+        upsert(data) { writes.push(data); return this },
+        abortSignal() { return this },
+        maybeSingle: async () => ({ data: { id: sessionId, user_id: owner } }),
+        then(resolve) { resolve({ data: table === 'messages' ? [row] : null }) },
+      }
+    },
+  }
+  const app = express()
+  app.use(express.json())
+  mountBackgroundChat(app, {
+    stateFile: fixture(t), makeDb: () => db,
+    authenticate(req, res, next) { req.authMethod = 'api-key'; next() },
+    env: { BACKGROUND_CHAT_ENABLED: '1', BACKGROUND_CHAT_OWNER_ID: owner,
+      SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
+      RELAY_BASE_URL: baseUrl, RELAY_API_KEY: 'fixture' },
+  })
+  const api = await serve(app) + '/api/background-chat'
+  const payload = {
+    id: randomUUID(), sessionId, batchMessageIds: [clientId], cacheMode: 'cc-auto',
+    format: 'anthropic', model: 'demo', provider: 'msuicode', baseUrl,
+    context: { input: 'hi', history: [], systemPrompt: 'test', temperature: 0.5, maxTokens: 512, moodEnabled: false },
+  }
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer fixture', Connection: 'close' }
+  const send = path => fetch(api + path, { method: 'POST', headers, body: JSON.stringify(payload) })
+  assert.equal((await (await send('/check')).json()).cacheMode, 'cc-auto')
+  const first = await send('/jobs')
+  assert.equal(first.status, 202)
+  await first.body.cancel()
+  await waitFor(() => calls === 1)
+  const retried = await send('/jobs')
+  assert.equal(retried.status, 200)
+  const { job } = await retried.json()
+  assert.deepEqual(job.batchMessageIds, [clientId])
+  assert.equal(writes.length, 0)
+  resume()
+  await waitFor(() => writes.length === 1)
+  const snapshot = await (await fetch(api + '/jobs', { headers })).json()
+  assert.equal(snapshot.jobs.length, 1)
+  assert.equal(snapshot.jobs[0].status, 'done')
+  assert.equal(writes[0].id, job.replyId)
+  assert.equal(writes[0].content, 'saved')
+  assert.equal(calls, 1)
+})

@@ -1,3 +1,4 @@
+import { reconcileReceipts, relayCacheMode } from './backgroundReceipts'
 import type { ChatMessage } from '../types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BackgroundChatContext } from './backgroundChatContext'
@@ -30,6 +31,7 @@ type Turn = {
   provider: string
   format: string
   baseUrl: string
+  cacheMode?: ReturnType<typeof relayCacheMode>
   reasoning: boolean
 }
 
@@ -119,7 +121,7 @@ export function useBackgroundChat(userId: string | undefined) {
         changeOutbox(owner, (rows) => rows.filter((row) => row.turn.id !== id))
         const previous = stateRef.current.owner === owner ? stateRef.current.jobs : readAccepted(owner)
         const job = payload.job
-        publish(owner, [...previous.filter((item) => item.id !== id), job])
+        publish(owner, reconcileReceipts(previous, [job]))
       } else if (['invalid_request', 'session_missing'].includes(payload.code ?? '')) {
         changeOutbox(owner, (rows) => rows.filter((row) => row.turn.id !== id))
         const previous = stateRef.current.owner === owner ? stateRef.current.jobs : readAccepted(owner)
@@ -160,10 +162,8 @@ export function useBackgroundChat(userId: string | undefined) {
         if (readOutbox(userId).some((entry) => accepted.has(entry.turn.id))) {
           changeOutbox(userId, (entries) => entries.filter((entry) => !accepted.has(entry.turn.id)))
         }
-        const sinceStarted = stateRef.current.owner === userId && stateRef.current !== before
-          ? stateRef.current.jobs.filter((job) => !accepted.has(job.id) && !before.jobs.some((item) => item.id === job.id))
-          : []
-        publish(userId, [...jobs, ...sinceStarted])
+        const current = stateRef.current.owner === userId ? stateRef.current.jobs : []
+        publish(userId, reconcileReceipts(current, jobs, before.owner === userId ? before.jobs : []))
         for (const entry of readOutbox(userId)) {
           if (!live) break
           await submitSaved(userId, entry)
@@ -195,11 +195,13 @@ export function useBackgroundChat(userId: string | undefined) {
   }: Pick<Turn, 'sessionId' | 'batchMessageIds' | 'context' | 'model' | 'reasoning'>) => {
     if (!userId || !isBackgroundChatEnabled()) return null
     const { id: provider, format, baseUrl } = getProviderConfig()
-    if (provider === 'msuicode' && (getRelayCcHeaders() || getRelayNoBreakpoints())) return null
-    const selection = { model, provider, format, baseUrl }
+    const cacheMode = relayCacheMode(provider, format, getRelayCcHeaders(), getRelayNoBreakpoints())
+    const selection = { model, provider, format, baseUrl, cacheMode } as const
     try {
       const response = await vpsChatRequest('/check', selection)
-      if (!response.ok || (await response.json()).available !== true) return null
+      if (!response.ok) return null
+      const check = await response.json()
+      if (check.available !== true || (cacheMode && check.cacheMode !== cacheMode)) return null
     } catch { return null }
 
     const id = createClientId()
@@ -222,7 +224,7 @@ export function useBackgroundChat(userId: string | undefined) {
     const { job } = await response.json() as { job?: BackgroundChatJob }
     if (!response.ok || !job) throw new Error('暂时无法停止后台回复。')
     const previous = stateRef.current.owner === userId ? stateRef.current.jobs : []
-    publish(userId, previous.map((item) => item.id === job.id ? job : item))
+    publish(userId, reconcileReceipts(previous, [job]))
   }, [userId, publish])
 
   const jobs = state.owner === userId ? state.jobs : []

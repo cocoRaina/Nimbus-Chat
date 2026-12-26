@@ -137,7 +137,7 @@ export const setRelayCcHeaders = (on: boolean) => {
   else window.localStorage.removeItem(STORAGE_CC_HEADERS)
 }
 // CC CLI 的 User-Agent 招牌。号池按这个认「是不是 Claude Code」。
-export const CC_USER_AGENT = 'claude-cli/2.1.212 (external, cli)'
+export { CC_USER_AGENT } from '../chat/relayIdentity'
 
 export type ProviderConfig = {
   id: ProviderId

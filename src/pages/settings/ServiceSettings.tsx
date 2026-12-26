@@ -74,7 +74,7 @@ export default function ServiceSettings({ className, title }: { className: strin
               setBackground(enabled)
             }} />
             文字聊天交给 VPS 后台回复（单勾已发送，双勾可退出）
-            <span className="settings-hint">图片、语音、特殊中转缓存和不匹配的渠道仍在前台回复。后台工具范围与前台不同。</span>
+            <span className="settings-hint">图片、语音、渠道不匹配，或 VPS 不支持所选缓存模式时，仍在前台回复。后台工具范围与前台不同。</span>
           </label>
         )}
 

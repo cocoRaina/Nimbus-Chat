@@ -18,7 +18,9 @@ function selectBackgroundChatRoute(selection, env) {
   if (typeof selection?.model !== 'string' || !selection.model.trim() || selection.model.length > 250 ||
     !['openrouter', 'msuicode'].includes(selection.provider) ||
     !['openai', 'anthropic', 'gemini'].includes(selection.format)) return null
-  const { format, model } = selection
+  const { format, model, cacheMode } = selection
+  if (cacheMode !== undefined && (selection.provider !== 'msuicode' || format !== 'anthropic' ||
+    !['cc', 'auto', 'cc-auto'].includes(cacheMode))) return null
   if (selection.provider === 'openrouter') {
     if (!env.OPENROUTER_API_KEY || format === 'gemini' || routeBase(selection.baseUrl) !== 'https://openrouter.ai/api') return null
     return {
@@ -30,6 +32,7 @@ function selectBackgroundChatRoute(selection, env) {
   if (!base || !env.RELAY_API_KEY || base !== routeBase(selection.baseUrl)) return null
   return {
     model: format === 'gemini' ? model.replace(/^(?:google\/|models\/)+/, '') : model,
+    ...(cacheMode ? { cacheMode } : {}),
     format, provider: 'relay', apiKey: env.RELAY_API_KEY,
     baseUrl: base + (format === 'gemini' ? '/v1beta' : format === 'openai' ? '/v1' : ''),
   }
@@ -51,7 +54,7 @@ function requestPayload(body) {
   }
   return {
     id: body.id, sessionId: body.sessionId, ...turn,
-    selection: { model: body.model, format: body.format, provider: body.provider, baseUrl: body.baseUrl },
+    selection: { model: body.model, format: body.format, provider: body.provider, baseUrl: body.baseUrl, cacheMode: body.cacheMode },
     reasoning: body.reasoning === true,
   }
 }
@@ -142,7 +145,7 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
           batch, model: route.model, files, events, onToolProgress: publish,
         })
         const completion = await runBackgroundChat({
-          route, sessionId, systemPrompt: context.systemPrompt,
+          route, userId, systemPrompt: context.systemPrompt,
           history: context.history,
           input: context.input, tools, signal,
           onProgress(progress) {
@@ -209,7 +212,8 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
   }
 
   app.post('/api/background-chat/check', authenticate, authorize, (req, res) => {
-    res.json({ ok: true, available: Boolean(selectBackgroundChatRoute(req.body, env)) })
+    const route = selectBackgroundChatRoute(req.body, env)
+    res.json({ ok: true, available: Boolean(route), cacheMode: route?.cacheMode })
   })
   app.post('/api/background-chat/jobs', authenticate, authorize, async (req, res) => {
     const payload = requestPayload(req.body)
