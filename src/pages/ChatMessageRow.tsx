@@ -156,8 +156,7 @@ type MessageRowProps = {
   // Telegram 式表情回应：挂在这条（user）消息气泡上的 emoji，由 ChatPage 从
   // 后续 assistant 消息的 [react:…] 令牌归属而来。
   reaction?: string
-  // 最新待发送消息显示时钟。单勾表示已存云端，双勾表示 VPS 已接单。
-  tick?: 'sending' | 'failed' | 'sent' | 'accepted'
+  tick?: 'failed' | 'sent' | 'accepted'
   onStartLongPress: (event: ReactPointerEvent<HTMLDivElement>, messageId: string) => void
   onCancelLongPress: () => void
   onContextMenuOpen: (event: ReactMouseEvent<HTMLDivElement>, messageId: string) => void
@@ -165,20 +164,6 @@ type MessageRowProps = {
   // 而不是露出 [sighs] 这些标签的文字气泡。
   isCallTurn?: boolean
 }
-
-// 发送中的小时钟：两根指针绕表心转（SMIL，旋转中心写死 12,12，不依赖
-// transform-box）。确认保存后由回执图标替换。
-const SendingClock = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="8.2" />
-    <line x1="12" y1="12" x2="12" y2="7">
-      <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.7s" repeatCount="indefinite" />
-    </line>
-    <line x1="12" y1="12" x2="15.2" y2="12">
-      <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="2.1s" repeatCount="indefinite" />
-    </line>
-  </svg>
-)
 
 export const MessageRow = memo(function MessageRow({
   message,
@@ -378,18 +363,14 @@ export const MessageRow = memo(function MessageRow({
           {reaction}
         </div>
       ) : null}
-      {tick === 'sending' ? (
-        <span className="msg-tick sending" aria-label="发送中">
-          <SendingClock />
-        </span>
-      ) : tick === 'sent' || tick === 'accepted' ? (
+      {tick === 'sent' || tick === 'accepted' ? (
         <span className={'msg-tick ' + tick} role="img"
           aria-label={tick === 'accepted' ? '后台已接收这条消息，可以退出' : '消息已发出，尚未确认后台接手'}
           title={tick === 'accepted' ? '后台已接收这条消息，可以退出' : '消息已发出，尚未确认后台接手'}>
-          <svg width="18" height="13" viewBox="0 0 20 14" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M1.5 7.5 5 11 13 3" />
-            {tick === 'accepted' && <path d="M9.5 10 10.5 11 18.5 3" />}
+          <svg width="17" height="12" viewBox="0 0 17 12" fill="none" stroke="currentColor"
+            strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={tick === 'accepted' ? 'M1 6.2 4.2 9.4 11.2 2.4' : 'M5.8 6.2 9 9.4 16 2.4'} />
+            {tick === 'accepted' && <path d="M7.6 8 9 9.4 16 2.4" />}
           </svg>
         </span>
       ) : tick === 'failed' ? (

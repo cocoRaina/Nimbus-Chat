@@ -82,19 +82,12 @@
   }
 }
 
-/* 发送状态（仅最新一条 user 消息）：写云端期间显示转动小时钟，落库后消失。 */
 .msg-tick {
   align-self: flex-end;
   margin: 2px 6px 0 0;
   line-height: 1;
   color: var(--text-subtle, #7e93a4);
   user-select: none;
-}
-
-.msg-tick.sending svg {
-  width: 12px;
-  height: 12px;
-  display: block;
 }
 
 /* 「回到最新消息」胶囊：零高 sticky 锚点钉住可视区底边（不占消息流空间），

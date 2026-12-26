@@ -242,5 +242,5 @@
   text-decoration: underline;
 }
 
-.msg-tick.accepted { color: var(--accent, #468bc5); }
+.msg-tick.accepted { color: #419bd7; }
 .msg-tick.sent svg, .msg-tick.accepted svg { display: block; }

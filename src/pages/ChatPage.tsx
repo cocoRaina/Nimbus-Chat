@@ -319,14 +319,6 @@ const ChatPage = ({
   // 氛围偏好：聊天壁纸 + 消息音效（storage/chatFeel.ts，localStorage 持久化）。
   const appearance = useChatAppearance({ user })
   const { chatTheme, themeStyle, themedWallpaper, wallpaper } = appearance
-  // 只有发送中的时钟限最新一条消息。单勾和双勾按各自的 clientId 判断。
-  const lastUserMessageId = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i]
-      if (m.role === 'user' && !isUserReactionMessage(m.content)) return m.id
-    }
-    return null
-  }, [messages])
   // "正在输入…" should show from the instant the user sends — not only once
   // streaming actually starts. The optimistic assistant bubble is empty +
   // pending during the async pre-flight (compression / request build) before
@@ -645,9 +637,7 @@ const ChatPage = ({
                         : acceptedMessageIds.has(message.clientId)
                         ? 'accepted'
                         : message.pending || message.id === message.clientId
-                        ? message.id === lastUserMessageId
-                          ? 'sending'
-                          : undefined
+                        ? undefined
                         : 'sent'
                     }
                     onStartLongPress={startLongPress}
