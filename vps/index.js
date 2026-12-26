@@ -222,6 +222,7 @@ app.post('/api/file/write', authenticate, (req, res) => {
 
 const { getPendingOps, savePending } = require('./approvalRoutes').mountApprovalRoutes(app, {
   authenticate, logOp, redactText, REPO_DIR, resolveAllowedPath,
+  runCommand: payload => runCommand(payload),
   spawnDetachedJob: command => spawnDetachedJob(command),
 })
 
@@ -235,7 +236,7 @@ require('./browserRoutes').mountBrowserRoutes(app, { authenticate, logOp })
 require('./mcpRoutes').mountMcpRoutes(app, { authenticate, logOp, redactText })
 
 // Approval cleanup replaces the array. Read it at request time.
-const { spawnDetachedJob, asyncTasks, saveDetached, detachedTasks } = require('./execRoutes').mountExecRoutes(app, {
+const { runCommand, stopRunning, spawnDetachedJob, asyncTasks, saveDetached, detachedTasks } = require('./execRoutes').mountExecRoutes(app, {
   authenticate, logOp, redactText, REPO_DIR, touchesProtectedCmd, getPendingOps, savePending,
 })
 
@@ -336,7 +337,8 @@ const shutdown = (sig) => {
   try { savePending() } catch {}
   try { saveOpsLog() } catch {}
   try { saveDetached() } catch {}
-  // In-process async tasks die with us; detached tasks keep running.
+  // Only explicitly detached jobs should survive a service restart.
+  stopRunning()
   setTimeout(() => process.exit(0), 200)
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))

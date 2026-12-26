@@ -8,6 +8,13 @@
 
 每次工具调用记录在消息 `meta.tool_calls` 里，聊天界面显示为**可折叠的工具卡片**：图标 + 工具名 + 参数预览 + 耗时，点击展开看完整参数和返回。
 
+## VPS 命令
+
+- 手机的 `vps_exec` 请求开启 `auto_background`。4 秒内结束直接返回结果，仍在运行时返回任务 ID，用 `vps_task_status` 查询，别重复提交。4 秒是等待时间，执行默认限时 5 分钟，受服务端 ASYNC_MAX_MS 限制，默认上限 10 分钟。
+- 相关步骤用一条 Bash 命令串联，例如 `git status --short && node --check vps/index.js`。前一步失败即停止，整条命令一起检查审批。审批通过后服务端执行一次，后台任务编号在审批记录的 job_id。
+- 短命令输出保留首尾，任务查询只返回最近输出。自动转后台的任务由当前 API 进程管理，重启前先等它结束。需要跨重启运行时用原有的 `vps_exec_async` 和 `detach: true`。无完成通知。
+- 先更新 VPS 再更新客户端。旧客户端未传开关时仍等待执行结果。服务端入口在 [execRoutes.js](../../vps/execRoutes.js)，回归测试执行 `node --test tests/vpsExec.test.cjs`。
+
 ## 读取（Claude 主动调）
 
 | 工具 | 说明 |

@@ -49,7 +49,7 @@ export async function executeVpsTool(tc: StreamingToolCall, setToolStatus: (valu
     const args = JSON.parse(tc.function.arguments || '{}')
     const res = await vfetch('/api/exec', {
       method: 'POST',
-      body: JSON.stringify({ command: args.command, timeout_ms: args.timeout_ms }),
+      body: JSON.stringify({ command: args.command, timeout_ms: args.timeout_ms, auto_background: true }),
     })
     return JSON.stringify(await res.json())
   } else if (tc.function.name === 'vps_service_restart') {

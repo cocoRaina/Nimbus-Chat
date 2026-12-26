@@ -1,4 +1,4 @@
-const { execSync, exec, spawn } = require('child_process')
+const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
@@ -76,59 +76,6 @@ function mountExecRoutes(app, {
     return DANGEROUS_CMD_PATTERNS.some((p) => p.test(c))   // default: gate dangerous only
   }
 
-  app.post('/api/exec', authenticate, (req, res) => {
-    const { command, timeout_ms, approval_id } = req.body
-    if (!command) return res.status(400).json({ ok: false, error: 'Missing command' })
-
-    if (needsExecApproval(command) && !approval_id) {
-      const pending = {
-        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        action: 'exec_write',
-        level: 'yellow',
-        detail: command.slice(0, 500),
-        payload: { command, timeout_ms },
-        status: 'pending',
-        approvals: { user: false },
-        created: new Date().toISOString(),
-      }
-      getPendingOps().push(pending)
-      savePending()
-      logOp({ action: 'exec_write', level: 'yellow', status: 'pending_approval', detail: command.slice(0, 120) })
-      return res.json({ ok: false, needs_approval: true, id: pending.id, command: command.slice(0, 500), message: '写操作需要主人批准' })
-    }
-
-    if (approval_id) {
-      const op = getPendingOps().find((o) => o.id === approval_id)
-      if (!op) return res.status(400).json({ ok: false, error: '审批记录不存在' })
-      if (op.status !== 'approved') return res.status(403).json({ ok: false, error: `审批状态: ${op.status}，需要主人批准后才能执行` })
-      if (op.payload?.command !== command) return res.status(403).json({ ok: false, error: '命令与审批记录不匹配' })
-    }
-
-    const timeout = Math.min(120000, Math.max(3000, timeout_ms || 30000))
-    const start = Date.now()
-    try {
-      const stdout = execSync(command, {
-        timeout,
-        maxBuffer: 2 * 1024 * 1024,
-        encoding: 'utf8',
-        cwd: REPO_DIR,
-        shell: '/bin/bash',
-      })
-      logOp({ action: 'exec', level: 'yellow', detail: command.slice(0, 120), result: 'ok' })
-      res.json({ ok: true, stdout: redactText(stdout.slice(0, 50000)), stderr: '', exit_code: 0, duration_ms: Date.now() - start })
-    } catch (err) {
-      const duration_ms = Date.now() - start
-      logOp({ action: 'exec', level: 'yellow', detail: command.slice(0, 120), result: err.killed ? 'timeout' : 'error' })
-      res.json({
-        ok: true,
-        stdout: redactText((err.stdout || '').slice(0, 50000)),
-        stderr: redactText((err.stderr || err.message || '').slice(0, 50000)),
-        exit_code: err.killed ? 124 : (err.status || 1),
-        duration_ms,
-      })
-    }
-  })
-
   // ══ Async Exec（后台长任务）═══════════════════════════════════════════
   // Two flavours:
   //  · in-process (default): child of nimbus-api, output streamed to memory,
@@ -139,6 +86,7 @@ function mountExecRoutes(app, {
   const ASYNC_MAX_MS = parseInt(process.env.ASYNC_MAX_MS || String(10 * 60 * 1000), 10) // 10min
   const ASYNC_RETAIN_MS = parseInt(process.env.ASYNC_RETAIN_MS || String(30 * 60 * 1000), 10) // 30min
   const asyncTasks = new Map()
+  const running = new Set()
 
   const TASK_LOG_DIR = path.join(__dirname, 'task-logs')
   const DETACHED_PATH = path.join(__dirname, 'detached-tasks.json')
@@ -191,88 +139,122 @@ function mountExecRoutes(app, {
     return rec
   }
 
-  app.post('/api/exec/async', authenticate, (req, res) => {
-    const { command, timeout_ms, approval_id } = req.body
-    if (!command) return res.status(400).json({ ok: false, error: 'Missing command' })
+  // Start once. The HTTP wait budget never restarts or cancels the command.
+  function runCommand({ command, timeout_ms, auto_background }, immediate = false) {
+    const managed = immediate || auto_background
+    const timeout = managed
+      ? Math.min(ASYNC_MAX_MS, Math.max(immediate ? 5000 : 3000, timeout_ms || 300000))
+      : Math.min(120000, Math.max(3000, timeout_ms || 30000))
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    const start = Date.now()
+    const child = spawn('/bin/bash', ['-c', command], {
+      cwd: REPO_DIR, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const task = {
+      id, command, status: 'running', stdout: '', stderr: '', exit_code: null,
+      started: new Date(start).toISOString(), finished: null, _child: child,
+    }
+    running.add(task)
+    for (const key of ['stdout', 'stderr']) {
+      child[key].setEncoding('utf8')
+      child[key].on('data', chunk => {
+        task[key] += chunk
+        if (task[key].length > 100000) task[key] = task[key].slice(-50000)
+      })
+    }
+    return new Promise(resolve => {
+      let background = false
+      let expired = false
+      const handOff = () => {
+        background = true
+        asyncTasks.set(id, task)
+        logOp({ action: 'exec_async', level: 'yellow', detail: '[' + id + '] ' + command.slice(0, 80) })
+        resolve({ ok: true, id, status: 'running', message: '任务仍在运行，请用 vps_task_status 查询，勿重复执行' })
+      }
+      const deadline = setTimeout(() => {
+        expired = true
+        stopTask(task)
+      }, timeout)
+      const wait = auto_background && !immediate ? setTimeout(handOff, 4000) : null
+      if (immediate) handOff()
+      child.on('error', error => { task.stderr = error.message })
+      child.once('close', (code, signal) => {
+        running.delete(task)
+        clearTimeout(wait)
+        clearTimeout(deadline)
+        task.status = expired ? 'timeout' : signal ? 'killed' : code === 0 ? 'done' : 'error'
+        task.exit_code = expired ? 124 : code ?? 1
+        task.finished = new Date().toISOString()
+        delete task._child
+        logOp({ action: background ? 'exec_async' : 'exec', level: 'yellow',
+          detail: (background ? '[' + id + '] ' : '') + command.slice(0, 100), result: task.status })
+        if (background) {
+          setTimeout(() => asyncTasks.delete(id), ASYNC_RETAIN_MS).unref()
+          return
+        }
+        const limit = auto_background ? 4000 : 50000
+        resolve({ ok: true, exit_code: task.exit_code, duration_ms: Date.now() - start,
+          stdout: compact(task.stdout, limit), stderr: compact(task.stderr, limit) })
+      })
+    })
+  }
 
-    if (needsExecApproval(command) && !approval_id) {
+  function compact(text, limit) {
+    const clean = redactText(text)
+    if (clean.length <= limit) return clean
+    return clean.slice(0, 500) + '\n… 已省略中间输出 …\n' + clean.slice(500 - limit)
+  }
+
+  function stopTask(task) {
+    const pid = task._child?.pid
+    if (!pid) return
+    const signal = name => {
+      try { process.kill(-pid, name) } catch (err) { if (err.code !== 'ESRCH') throw err }
+    }
+    signal('SIGTERM')
+    setTimeout(() => { if (task.status === 'running') signal('SIGKILL') }, 5000).unref()
+  }
+
+  const submit = immediate => async (req, res) => {
+    const { command, timeout_ms, approval_id } = req.body
+    if (typeof command !== 'string' || !command.trim()) {
+      return res.status(400).json({ ok: false, error: 'Missing command' })
+    }
+    // The approval endpoint executes the stored command itself, never replay it here.
+    if (approval_id) return res.status(409).json({ ok: false, error: '审批后自动执行，请查看审批记录' })
+    const payload = { command, timeout_ms, auto_background: !immediate && req.body.auto_background === true }
+    if (needsExecApproval(command)) {
+      const action = immediate ? 'exec_write_async' : 'exec_write'
       const pending = {
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        action: 'exec_write_async',
-        level: 'yellow',
-        detail: command.slice(0, 500),
-        payload: { command, timeout_ms },
-        status: 'pending',
-        approvals: { user: false },
-        created: new Date().toISOString(),
+        action, level: 'yellow', detail: command.slice(0, 500), payload,
+        status: 'pending', approvals: { user: false }, created: new Date().toISOString(),
       }
       getPendingOps().push(pending)
       savePending()
-      logOp({ action: 'exec_write_async', level: 'yellow', status: 'pending_approval', detail: command.slice(0, 120) })
-      return res.json({ ok: false, needs_approval: true, id: pending.id, command: command.slice(0, 500), message: '写操作需要主人批准' })
+      logOp({ action, level: 'yellow', status: 'pending_approval', detail: command.slice(0, 120) })
+      return res.json({ ok: false, needs_approval: true, id: pending.id, command: pending.detail, message: '写操作需要主人批准' })
     }
-
-    if (approval_id) {
-      const op = getPendingOps().find((o) => o.id === approval_id)
-      if (!op) return res.status(400).json({ ok: false, error: '审批记录不存在' })
-      if (op.status !== 'approved') return res.status(403).json({ ok: false, error: `审批状态: ${op.status}，需要主人批准后才能执行` })
-      if (op.payload?.command !== command) return res.status(403).json({ ok: false, error: '命令与审批记录不匹配' })
-    }
-
-    // ── Detached mode: fully independent of nimbus-api's lifecycle ──────
-    if (req.body.detach) {
+    if (immediate && req.body.detach) {
       try {
         const rec = spawnDetachedJob(command)
         return res.json({ ok: true, id: rec.id, pid: rec.pid, detached: true, message: '后台任务已启动（脱离主进程，重启后端也不会中断）' })
       } catch (err) {
-        return res.status(500).json({ ok: false, error: `无法启动后台任务: ${err.message}` })
+        return res.status(500).json({ ok: false, error: '无法启动后台任务: ' + err.message })
       }
     }
-
-    const timeout = Math.min(ASYNC_MAX_MS, Math.max(5000, timeout_ms || 300000))
-
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-    const task = {
-      id,
-      command,
-      status: 'running',
-      stdout: '',
-      stderr: '',
-      exit_code: null,
-      started: new Date().toISOString(),
-      finished: null,
-    }
-    asyncTasks.set(id, task)
-
-    const child = exec(command, {
-      maxBuffer: 4 * 1024 * 1024,
-      cwd: REPO_DIR,
-      shell: '/bin/bash',
-      timeout,
-    })
-    task._child = child
-
-    child.stdout?.on('data', (d) => { task.stdout += d; if (task.stdout.length > 200000) task.stdout = task.stdout.slice(-100000) })
-    child.stderr?.on('data', (d) => { task.stderr += d; if (task.stderr.length > 200000) task.stderr = task.stderr.slice(-100000) })
-    child.on('close', (code, signal) => {
-      task.status = signal === 'SIGTERM' || signal === 'SIGKILL' ? 'killed' : code === 0 ? 'done' : 'error'
-      task.exit_code = code
-      task.finished = new Date().toISOString()
-      delete task._child
-      logOp({ action: 'exec_async', level: 'yellow', detail: `[${id}] ${command.slice(0, 80)} → ${task.status}` })
-      setTimeout(() => asyncTasks.delete(id), ASYNC_RETAIN_MS)
-    })
-
-    logOp({ action: 'exec_async', level: 'yellow', detail: `[${id}] started: ${command.slice(0, 80)}` })
-    res.json({ ok: true, id, message: '后台任务已启动' })
-  })
+    res.json(await runCommand(payload, immediate))
+  }
+  app.post('/api/exec', authenticate, submit(false))
+  app.post('/api/exec/async', authenticate, submit(true))
 
   app.get('/api/exec/status/:id', authenticate, (req, res) => {
     const task = asyncTasks.get(req.params.id)
     if (task) {
       const { _child, ...safe } = task
-      safe.stdout_tail = redactText(safe.stdout.slice(-8000))
-      safe.stderr_tail = redactText(safe.stderr.slice(-4000))
+      safe.command = compact(safe.command, 800)
+      safe.stdout_tail = redactText(safe.stdout).slice(-4000)
+      safe.stderr_tail = redactText(safe.stderr).slice(-2000)
       delete safe.stdout
       delete safe.stderr
       return res.json(safe)
@@ -297,8 +279,7 @@ function mountExecRoutes(app, {
     const task = asyncTasks.get(req.params.id)
     if (task) {
       if (task.status !== 'running') return res.json({ ok: true, message: `Already ${task.status}` })
-      task._child?.kill('SIGTERM')
-      setTimeout(() => { if (task.status === 'running') task._child?.kill('SIGKILL') }, 5000)
+      stopTask(task)
       return res.json({ ok: true, message: '终止信号已发送' })
     }
     const det = detachedTasks.find((t) => t.id === req.params.id)
@@ -329,7 +310,11 @@ function mountExecRoutes(app, {
     res.json(list)
   })
 
-  return { spawnDetachedJob, asyncTasks, saveDetached, detachedTasks }
+  function stopRunning() {
+    for (const task of running) stopTask(task)
+  }
+
+  return { runCommand, stopRunning, spawnDetachedJob, asyncTasks, saveDetached, detachedTasks }
 }
 
 module.exports = { mountExecRoutes }

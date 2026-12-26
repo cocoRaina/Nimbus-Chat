@@ -3,7 +3,7 @@ const fs = require('fs')
 const { execSync } = require('child_process')
 
 module.exports.mountApprovalRoutes = function mountApprovalRoutes(app, {
-  authenticate, logOp, redactText, REPO_DIR, resolveAllowedPath, spawnDetachedJob,
+  authenticate, logOp, redactText, REPO_DIR, resolveAllowedPath, runCommand, spawnDetachedJob,
 }) {
   // ── Pending operations (dual-approval queue) ─────────────────────────
   const PENDING_PATH = path.join(__dirname, 'pending-ops.json')
@@ -160,17 +160,14 @@ module.exports.mountApprovalRoutes = function mountApprovalRoutes(app, {
           break
         }
         case 'exec_write': {
-          // Actually RUN the approved command (previously it was only marked
-          // 'approved_for_execution' and never executed → approvals hung).
-          const { command, timeout_ms } = op.payload || {}
-          const timeout = Math.min(120000, Math.max(3000, timeout_ms || 30000))
-          try {
-            const stdout = execSync(command, { timeout, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8', cwd: REPO_DIR, shell: '/bin/bash' })
-            op.result = redactText(stdout.slice(0, 20000)) || '(no output)'
-            op.exit_code = 0
-          } catch (err) {
-            op.result = redactText(((err.stdout || '') + (err.stderr || err.message || '')).slice(0, 20000))
-            op.exit_code = err.killed ? 124 : (err.status || 1)
+          op.status = 'running'
+          const result = await runCommand(op.payload)
+          if (result.id) {
+            op.job_id = result.id
+            op.result = result.message + ' (' + result.id + ')'
+          } else {
+            op.exit_code = result.exit_code
+            op.result = (result.stdout + result.stderr).slice(0, 20000) || '(no output)'
           }
           break
         }

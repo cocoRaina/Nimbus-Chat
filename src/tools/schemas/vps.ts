@@ -125,7 +125,7 @@ export const TOOL_VPS_EXEC = {
     name: 'vps_exec',
     description:
       'Execute a shell command on the VPS in the repo directory. For server management: ' +
-      'git pull, pm2 restart, npm install, ls, cat, etc. Max 120s timeout. ' +
+      'Combine related steps with && in one command, stopping at the first failure. After 4s a running task returns an id. Check vps_task_status instead of submitting again. Use vps_service_restart for this API. ' +
       'Do NOT run destructive commands (rm -rf, drop) without user confirmation.',
     parameters: {
       type: 'object',
@@ -136,7 +136,7 @@ export const TOOL_VPS_EXEC = {
         },
         timeout_ms: {
           type: 'integer',
-          description: 'Timeout in milliseconds, default 30000, max 120000',
+          description: 'Total runtime in ms, default 300000, capped by server (normally 600000)',
         },
       },
       required: ['command'],
@@ -203,14 +203,14 @@ export const TOOL_VPS_TASK_STATUS = {
   function: {
     name: 'vps_task_status',
     description:
-      'Check the status of a background task started with vps_exec_async. ' +
+      'Check the status of a background task started with vps_exec or vps_exec_async. ' +
       'Returns status (running/done/error/killed), exit code, and last 8KB of stdout.',
     parameters: {
       type: 'object',
       properties: {
         id: {
           type: 'string',
-          description: 'Task ID returned by vps_exec_async',
+          description: 'Task ID returned by vps_exec or vps_exec_async',
         },
       },
       required: ['id'],
