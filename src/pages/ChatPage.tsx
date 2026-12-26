@@ -1094,7 +1094,8 @@ const ChatPage = ({
       <SavedItemDialogs {...savedItems} />
       <ConfirmDialog
         open={compressionDialog !== null}
-        title="压缩完成"
+        className="chat-summary-dialog"
+        title="对话摘要"
         description={compressionDialog ?? ''}
         confirmLabel="确定"
         cancelLabel=""

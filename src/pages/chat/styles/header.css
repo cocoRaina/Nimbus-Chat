@@ -317,3 +317,43 @@
   }
 }
 
+
+.chat-summary-dialog {
+  background: rgb(36 57 79 / 28%);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.chat-summary-dialog .confirm-dialog {
+  width: min(326px, 100%);
+  padding: 24px 22px 20px;
+  border-radius: 24px;
+  background: linear-gradient(165deg, #f1f7ff, #fff 68%);
+  box-shadow: 0 16px 48px rgb(37 63 92 / 16%);
+}
+
+.chat-summary-dialog h2 {
+  color: var(--blue-ink);
+  line-height: 1.45;
+  font-family: inherit;
+}
+
+.chat-summary-dialog p {
+  margin: 10px 0 22px;
+  color: var(--blue-muted);
+  line-height: 1.7;
+}
+
+.chat-summary-dialog .confirm-actions button {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px;
+  box-shadow: none;
+  background: var(--blue-light);
+  color: var(--blue-ink);
+}
+
+.chat-summary-dialog .confirm-actions .primary {
+  background: var(--blue-strong);
+  color: white;
+}

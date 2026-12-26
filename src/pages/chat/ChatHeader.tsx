@@ -1,3 +1,4 @@
+import ConfirmDialog from '../../components/ConfirmDialog'
 import { DirectoryRow } from '../../components/DirectoryRow'
 import { useNavigate } from 'react-router-dom'
 import { useCallback, useMemo, useState } from 'react'
@@ -99,23 +100,18 @@ export function ChatHeader({
       setCompressing(false)
     }
   }, [compressing, onManualCompress, setOpenHeaderMenu, setCompressionDialog])
+  const [confirmClear, setConfirmClear] = useState(false)
   const handleClearCompression = useCallback(async () => {
     if (compressing) return
-    if (
-      !window.confirm(
-        '清空这个会话的压缩摘要？\n\n用于摘要攒烂了想推倒重来——清空后，下一条消息会从原始对话重新生成一份干净的摘要。'
-      )
-    )
-      return
+    setConfirmClear(false)
     setCompressing(true)
-    setOpenHeaderMenu(false)
     try {
       const result = await onClearCompression()
       setCompressionDialog(result.message)
     } finally {
       setCompressing(false)
     }
-  }, [compressing, onClearCompression, setOpenHeaderMenu, setCompressionDialog])
+  }, [compressing, onClearCompression, setCompressionDialog])
   const sessionOverrideReasoning = session.overrideReasoning ?? null
   const reasoningEnabled = sessionOverrideReasoning ?? defaultReasoning
   const reasoningHint = sessionOverrideReasoning === null ? '（默认）' : '（会话覆盖）'
@@ -291,8 +287,15 @@ export function ChatHeader({
                 <button type="button" onClick={handleManualCompress} disabled={compressing}>
                   {compressing ? '⏳ 压缩中…' : '📦 手动压缩对话'}
                 </button>
-                <button type="button" onClick={handleClearCompression} disabled={compressing}>
-                  {compressing ? '⏳ 处理中…' : '🧹 清空压缩摘要（推倒重来）'}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenHeaderMenu(false)
+                    setConfirmClear(true)
+                  }}
+                  disabled={compressing}
+                >
+                  {compressing ? '⏳ 处理中…' : '清空压缩摘要'}
                 </button>
                 {contextUsage &&
                   contextUsage.trigger > 0 &&
@@ -363,6 +366,15 @@ export function ChatHeader({
             )
           : null}
       </div>
+      <ConfirmDialog
+        open={confirmClear}
+        className="chat-summary-dialog"
+        title="清空本次对话的摘要？"
+        description="聊天记录会保留。下次发送消息时，小机会根据原始对话重新生成摘要。"
+        confirmLabel="清空摘要"
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={handleClearCompression}
+      />
     </header>
   )
 }
