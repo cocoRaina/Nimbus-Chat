@@ -89,10 +89,10 @@ export function resolveWakeRoute({ provider, format, wakeModel, defaultModel, re
   return route
 }
 
-function requestBody(route, system, messages, tools, maxTokens) {
+function requestBody(route, system, messages, tools, maxTokens, options) {
   const { model, protocol } = route
   if (protocol === 'gemini') {
-    const contents = messages.map(({ content, replay }) => {
+    const contents = messages.map(({ role, content, replay }) => {
       if (replay) return { role: 'model', parts: replay }
       const parts = typeof content === 'string' ? [{ text: content }] : content.map((result) => ({
         functionResponse: {
@@ -101,7 +101,7 @@ function requestBody(route, system, messages, tools, maxTokens) {
           ...(result.tool_use_id ? { id: result.tool_use_id } : {}),
         },
       }))
-      return { role: 'user', parts }
+      return { role: role === 'assistant' ? 'model' : 'user', parts }
     })
     return {
       systemInstruction: { parts: [{ text: system }] },
@@ -110,14 +110,17 @@ function requestBody(route, system, messages, tools, maxTokens) {
         name, description, parameters: input_schema,
       })) }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-      generationConfig: { maxOutputTokens: Math.max(2048, maxTokens) },
+      generationConfig: {
+        maxOutputTokens: options ? maxTokens : Math.max(2048, maxTokens),
+        temperature: options?.temperature,
+      },
     }
   }
   if (protocol === 'openai') {
     const gptReasoning = /(?:^|\/)(?:gpt-5|o[134](?:-|$))/i.test(model)
-    const history = messages.flatMap(({ content, replay }) => {
+    const history = messages.flatMap(({ role, content, replay }) => {
       if (replay) return [replay]
-      if (typeof content === 'string') return [{ role: 'user', content }]
+      if (typeof content === 'string') return [{ role: role === 'assistant' ? 'assistant' : 'user', content }]
       return content.map((result) => ({ role: 'tool', tool_call_id: result.tool_use_id, content: result.content }))
     })
     return {
@@ -127,7 +130,10 @@ function requestBody(route, system, messages, tools, maxTokens) {
         type: 'function', function: { name, description, parameters: input_schema },
       })),
       tool_choice: 'auto',
-      ...(gptReasoning ? { max_completion_tokens: Math.max(4096, maxTokens) } : { max_tokens: maxTokens }),
+      ...(gptReasoning ? {
+        max_completion_tokens: options ? maxTokens : Math.max(4096, maxTokens),
+        reasoning_effort: options?.reasoning ? 'medium' : undefined,
+      } : { max_tokens: maxTokens, temperature: options?.temperature }),
     }
   }
   return {
@@ -138,7 +144,7 @@ function requestBody(route, system, messages, tools, maxTokens) {
         ? content.map(({ name: _name, ...result }) => result)
         : content,
     })),
-    max_tokens: maxTokens, temperature: 0.8, tools, tool_choice: { type: 'auto' },
+    max_tokens: maxTokens, temperature: options?.temperature ?? 0.8, tools, tool_choice: { type: 'auto' },
   }
 }
 
@@ -185,20 +191,29 @@ function readTurn(protocol, data) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function createWakeModelClient(route, timeoutMs, fetchRequest = fetch) {
+// Both workers use the same serialization and native tool replay. Omitting
+// options preserves the wake worker's token floors and sampling defaults.
+export function createModelClient(route, timeoutMs, fetchRequest = fetch, options = undefined) {
+  let usage
   let error = route.error
   return {
+    get usage() { return usage },
     get error() { return error },
     async call(system, messages, tools, maxTokens) {
       if (route.error) return null
-      const body = JSON.stringify(requestBody(route, system, messages, tools, maxTokens))
+      usage = undefined
+      const body = JSON.stringify(requestBody(route, system, messages, tools, maxTokens, options))
       for (let attempt = 1; attempt <= 3; attempt++) {
-        const signal = AbortSignal.timeout(timeoutMs)
+        options?.signal?.throwIfAborted()
+        const deadline = AbortSignal.timeout(timeoutMs)
+        const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline
         try {
           const response = await fetchRequest(route.url, { method: 'POST', headers: route.headers, body, signal })
           if (response.ok) {
-            const turn = readTurn(route.protocol, await response.json())
+            const data = await response.json()
+            const turn = readTurn(route.protocol, data)
             if (turn?.content.length) {
+              usage = data.usage ?? data.usageMetadata
               error = ''
               return turn
             }
@@ -209,6 +224,7 @@ export function createWakeModelClient(route, timeoutMs, fetchRequest = fetch) {
             if (response.status < 500 && response.status !== 429) return null
           }
         } catch {
+          options?.signal?.throwIfAborted()
           error = signal.aborted ? '模型请求超时' : '模型连接失败或返回无效数据'
           if (signal.aborted) return null
         }
@@ -218,3 +234,5 @@ export function createWakeModelClient(route, timeoutMs, fetchRequest = fetch) {
     },
   }
 }
+
+export { createModelClient as createWakeModelClient }

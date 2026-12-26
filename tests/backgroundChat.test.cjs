@@ -371,3 +371,54 @@ for (const format of ['gemini', 'openai', 'anthropic']) {
     assert.match(JSON.stringify(requests[1]), /unique_result/)
   })
 }
+
+
+test('a duplicate call ID never executes even the first write', async () => {
+  const { runBackgroundChat } = await import('../vps/backgroundChatModel.mjs')
+  let writes = 0
+  const call = { type: 'tool_use', id: 'same', name: 'save', input: {} }
+  await assert.rejects(runBackgroundChat({
+    route: { provider: 'relay', model: 'demo', format: 'anthropic', baseUrl: 'https://example.invalid', apiKey: 'demo' },
+    history: [], input: 'hi', systemPrompt: 'test', signal: new AbortController().signal,
+    settings: { maxTokens: 100 }, onProgress() {},
+    tools: [{ name: 'save', execute: async () => { writes++ } }],
+    fetchImpl: async () => Response.json({ content: [call, call] }),
+  }), /Invalid tool call identity/)
+  assert.equal(writes, 0)
+})
+
+test('wake defaults stay independent of chat settings for all three protocols', async () => {
+  const { createModelClient, createWakeModelClient } = await import('../supabase/functions/autonomous_wake/modelClient.mjs')
+  for (const protocol of ['gemini', 'openai', 'anthropic']) {
+    const route = { model: 'gpt-5', protocol, headers: {}, url: 'https://example.invalid' }
+    const bodies = []
+    const fetchMock = async (_, init) => {
+      bodies.push(JSON.parse(init.body))
+      return Response.json({
+        usage: { total_tokens: 22 },
+        content: [{ type: 'text', text: 'ok' }],
+        candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+        choices: [{ message: { content: 'ok' } }],
+      })
+    }
+    const wake = createWakeModelClient(route, 1000, fetchMock)
+    const chat = createModelClient(route, 1000, fetchMock, { temperature: 0.4, reasoning: true })
+    for (const client of [wake, chat]) {
+      await client.call('system', [{ role: 'user', content: 'hi' }], [], 512)
+      assert.equal(client.usage.total_tokens, 22)
+    }
+    const [a, b] = bodies
+    if (protocol === 'gemini') {
+      assert.deepEqual(a.generationConfig, { maxOutputTokens: 2048 })
+      assert.deepEqual(b.generationConfig, { maxOutputTokens: 512, temperature: 0.4 })
+    } else if (protocol === 'openai') {
+      assert.equal(a.max_completion_tokens, 4096)
+      assert.equal(a.reasoning_effort, undefined)
+      assert.equal(b.max_completion_tokens, 512)
+      assert.equal(b.reasoning_effort, 'medium')
+    } else {
+      assert.equal(a.temperature, 0.8)
+      assert.equal(b.temperature, 0.4)
+    }
+  }
+})

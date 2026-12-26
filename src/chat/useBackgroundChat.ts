@@ -81,7 +81,19 @@ export function useBackgroundChat(userId: string | undefined) {
     if (ownerRef.current !== owner) return
     // Remember acknowledgements across app restarts. Losing the connection
     // afterwards does not make an already-accepted task safe to replay.
-    try { localStorage.setItem(acceptedKey(owner), JSON.stringify(jobs.filter(isPending))) } catch { /* usable in memory */ }
+    // Keep only receipts. Draft text and active tool data belong in memory.
+    try {
+      const key = acceptedKey(owner)
+      const receipts = jobs.filter(isPending).map(({ id, sessionId, createdAt, status, replyId, batchMessageIds }) =>
+        ({ id, sessionId, createdAt, status, replyId, batchMessageIds }))
+      const saved = localStorage.getItem(key)
+      if (!receipts.length) {
+        if (saved !== null) localStorage.removeItem(key)
+      } else {
+        const value = JSON.stringify(receipts)
+        if (value !== saved) localStorage.setItem(key, value)
+      }
+    } catch { /* usable in memory */ }
     const previous = stateRef.current.owner === owner ? stateRef.current.jobs : []
     const next = { owner, jobs: jobs.map((job) => {
       if (job.status !== 'done') return job
@@ -148,9 +160,8 @@ export function useBackgroundChat(userId: string | undefined) {
         if (readOutbox(userId).some((entry) => accepted.has(entry.turn.id))) {
           changeOutbox(userId, (entries) => entries.filter((entry) => !accepted.has(entry.turn.id)))
         }
-        const incomingIds = new Set(jobs.map((job) => job.id))
         const sinceStarted = stateRef.current.owner === userId && stateRef.current !== before
-          ? stateRef.current.jobs.filter((job) => !incomingIds.has(job.id) && !before.jobs.some((item) => item.id === job.id))
+          ? stateRef.current.jobs.filter((job) => !accepted.has(job.id) && !before.jobs.some((item) => item.id === job.id))
           : []
         publish(userId, [...jobs, ...sinceStarted])
         for (const entry of readOutbox(userId)) {

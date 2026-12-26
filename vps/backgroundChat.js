@@ -155,6 +155,7 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
           },
         })
         signal.throwIfAborted()
+        const { buildToolDigest } = await import('../src/chat/toolDigest.ts')
         const reply = processAssistantReply(completion.content, context.moodEnabled)
         let reactionTarget = reply.reaction && [...batch].reverse().find((row) =>
           row.content.trim() && !isUserReactionMessage(row.content))
@@ -172,6 +173,7 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
           content: reply.content, created_at: replyTime, client_created_at: displayTime, client_id: job.replyId,
           meta: {
             model: route.model, tool_calls: events, flow: cleanFlow(completion.flow),
+            ...(events.length ? { toolDigest: buildToolDigest(events) } : {}),
             ...(reactionTarget ? { reactTo: { id: reactionTarget.client_id ?? reactionTarget.id } } : {}),
             ...(files.length ? { attachments: files } : {}),
           },
