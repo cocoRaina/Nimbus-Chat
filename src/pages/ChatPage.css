@@ -2402,3 +2402,28 @@
   background: var(--chat-theme-send-color, var(--ab-grad));
   color: var(--chat-theme-send-text, white);
 }
+
+.chat-background-job {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--glass-bg, #f4f8fc);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.chat-background-job button {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.msg-tick.accepted { color: var(--accent, #468bc5); }
+.msg-tick.sent svg, .msg-tick.accepted svg { display: block; }

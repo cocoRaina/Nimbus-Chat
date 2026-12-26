@@ -1,3 +1,4 @@
+import { hashUrl } from './imageCaptionKey'
 import { fetchOpenRouter } from '../api/openrouter'
 import type { ProviderId } from './apiProvider'
 import { supabase } from '../supabase/client'
@@ -25,17 +26,6 @@ import { supabase } from '../supabase/client'
 
 const STORAGE_KEY = 'nimbus_image_captions_v1'
 const MAX_ENTRIES = 300
-
-// FNV-1a → short hex. Image urls can be giant base64 data URLs, so we
-// never key the map on the raw url.
-const hashUrl = (url: string): string => {
-  let h = 0x811c9dc5
-  for (let i = 0; i < url.length; i += 1) {
-    h ^= url.charCodeAt(i)
-    h = Math.imul(h, 0x01000193)
-  }
-  return (h >>> 0).toString(16)
-}
 
 type CaptionMap = Record<string, string>
 

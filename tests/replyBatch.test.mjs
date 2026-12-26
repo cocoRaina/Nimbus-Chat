@@ -64,3 +64,22 @@ test('cancelling one conversation leaves the other batch queued', async ({ mock 
   await advance(mock, 5000)
   assert.deepEqual(calls, ['b'])
 })
+
+test('a background reply holds the next batch and flushes the accumulated message IDs once', async ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const calls = []
+  let running = true
+  const batch = createReplyBatch({
+    isBusy: (session) => running && session === 'chat',
+    reply: async (session, ids) => { calls.push([session, ids]) },
+  })
+  batch.arm('chat', 'first')
+  await advance(mock, 2000)
+  batch.arm('chat', 'second')
+  batch.arm('chat', 'second')
+  await advance(mock, 5000)
+  assert.deepEqual(calls, [])
+  running = false
+  await advance(mock, 5000)
+  assert.deepEqual(calls, [['chat', ['first', 'second']]])
+})

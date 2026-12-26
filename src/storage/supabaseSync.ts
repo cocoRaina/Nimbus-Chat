@@ -445,13 +445,12 @@ export const addRemoteMessage = async (
   if (error || !data) {
     throw error ?? new Error('发送消息失败')
   }
-  const { error: sessionError } = await supabase
-    .from('sessions')
-    .update({ updated_at: now })
-    .eq('id', sessionId)
-  if (sessionError) {
-    throw sessionError
-  }
+  // The insert is already committed. A session timestamp failure must not
+  // turn an acknowledged message into a failed send or trigger a second insert.
+  void Promise.resolve(supabase.from('sessions').update({ updated_at: now })
+    .eq('id', sessionId).lt('updated_at', now))
+    .then(({ error }) => { if (error) console.warn('更新会话时间失败', error) })
+    .catch((error) => console.warn('更新会话时间失败', error))
   return { message: mapMessageRow(data as MessageRow), updatedAt: now }
 }
 

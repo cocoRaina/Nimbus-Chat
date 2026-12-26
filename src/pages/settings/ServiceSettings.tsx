@@ -1,11 +1,14 @@
+import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured, isBackgroundChatEnabled, setBackgroundChatEnabled } from '../../storage/vpsConfig'
 import { useState } from 'react'
-import { getVpsUrl, saveVpsUrl, getVpsApiKey, saveVpsApiKey, isVpsConfigured } from '../../storage/vpsConfig'
+
 import { isPushSupported, isPushSubscribed, subscribePush, unsubscribePush } from '../../storage/webPush'
 
 export default function ServiceSettings({ className, title }: { className: string; title?: string }) {
   const [vpsUrl, setVpsUrl] = useState(() => getVpsUrl())
   const [vpsApiKey, setVpsApiKey] = useState(() => getVpsApiKey())
   const [vpsSaved, setVpsSaved] = useState(false)
+
+  const [backgroundEnabled, setBackground] = useState(isBackgroundChatEnabled)
   const [pushEnabled, setPushEnabled] = useState(() => isPushSubscribed())
   const [pushBusy, setPushBusy] = useState(false)
 
@@ -50,6 +53,9 @@ export default function ServiceSettings({ className, title }: { className: strin
             onClick={() => {
               saveVpsUrl('')
               saveVpsApiKey('')
+
+              setBackgroundChatEnabled(false)
+              setBackground(false)
               setVpsUrl('')
               setVpsApiKey('')
               setVpsSaved(false)
@@ -59,6 +65,18 @@ export default function ServiceSettings({ className, title }: { className: strin
           </button>
           {vpsSaved ? <span className="system-prompt-status">已保存</span> : null}
         </div>
+
+        {isVpsConfigured() && (
+          <label>
+            <input type="checkbox" checked={backgroundEnabled} onChange={(event) => {
+              const enabled = event.target.checked
+              setBackgroundChatEnabled(enabled)
+              setBackground(enabled)
+            }} />
+            文字聊天交给 VPS 后台回复（单勾已发送，双勾可退出）
+            <span className="settings-hint">图片、语音、特殊中转缓存和不匹配的渠道仍在前台回复。后台工具范围与前台不同。</span>
+          </label>
+        )}
 
         {isVpsConfigured() && isPushSupported() && (
           <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--hairline, rgba(0,0,0,0.06))' }}>

@@ -1,3 +1,4 @@
+import { useBackgroundChat } from './chat/useBackgroundChat'
 import { createForegroundGate } from './navigation/foregroundGate'
 import { useReplyBatch } from './chat/useReplyBatch'
 import { useChatComposer } from './chat/useChatComposer'
@@ -58,7 +59,7 @@ import {
   updateRemoteSessionOverride,
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
-import { vfetch, isVpsConfigured } from './storage/vpsConfig'
+import { vfetch, isVpsConfigured, isBackgroundChatEnabled } from './storage/vpsConfig'
 import { hasSupabaseConfig, subscribeSupabaseConfigChange, supabase } from './supabase/client'
 import {
   cancelProactiveNotification,
@@ -1270,6 +1271,9 @@ const App = () => {
     keepaliveControllerRef.current = null
   }, [])
 
+  const backgroundChat = useBackgroundChat(user?.id)
+  const { submit: submitBackgroundChat, hasPending: hasPendingBackgroundChat, cancel: cancelBackgroundChat } = backgroundChat
+
   const sendMessage = useChatSend({
     user,
     settingsRef,
@@ -1294,15 +1298,67 @@ const App = () => {
     scheduleKeepalive,
     keepaliveEnabledRef,
     setChatError,
+    submitBackgroundChat,
   })
 
+  const sendBatch = useCallback<typeof sendMessage>(async (sessionId, content, options) => {
+    const lastServerReply = backgroundChat.jobs.filter((job) =>
+      job.sessionId === sessionId && job.status === 'done' && job.messageId,
+    ).at(-1)?.messageId
+    if (user && supabase && isBackgroundChatEnabled() && lastServerReply &&
+      !messagesRef.current.some((message) => message.clientId === lastServerReply || message.id === lastServerReply)) {
+      // A prior VPS turn can finish between two foreground history polls.
+      const revision = historyRevisionRef.current
+      const recent = await fetchSessionRecentMessages(sessionId, 20).catch(() => null)
+      if (recent && revision === historyRevisionRef.current) {
+        const current = messagesRef.current
+        const merged = mergeMessages(current, recent)
+        if (merged !== current) applySnapshot(sessionsRef.current, merged)
+      }
+    }
+    await sendMessage(sessionId, content, options)
+  }, [applySnapshot, backgroundChat.jobs, sendMessage, user])
   const { armBatchTimer, cancelBatchTimer, notifyComposerActivity } =
-    useReplyBatch(sendMessage, activeChatStreamRef, user?.id)
+    useReplyBatch(sendBatch, activeChatStreamRef, user?.id, hasPendingBackgroundChat)
 
   const { persistUserMessage, queueUserMessage, handleStopStreaming } = useChatComposer({
     user, messagesRef, sessionsRef, applySnapshot, activeChatStreamRef, setIsStreaming,
     armBatchTimer, cancelBatchTimer,
   })
+
+  const latestCompletedBackground = backgroundChat.jobs.filter((job) => job.status === 'done').at(-1)
+  const newestCompletedBackgroundId = latestCompletedBackground?.id
+  const completedBackgroundSession = latestCompletedBackground?.sessionId
+  useEffect(() => {
+    if (!user || !newestCompletedBackgroundId || !completedBackgroundSession) return
+    void loadRemoteMood(user.id)
+    const revision = historyRevisionRef.current
+    let current = true
+    void fetchSessionRecentMessages(completedBackgroundSession, 20).then((recent) => {
+      if (!current || revision !== historyRevisionRef.current) return
+      const merged = mergeMessages(messagesRef.current, recent)
+      if (merged !== messagesRef.current) applySnapshot(sessionsRef.current, merged)
+    }).catch(() => {})
+    return () => { current = false }
+  }, [user, newestCompletedBackgroundId, completedBackgroundSession, applySnapshot])
+
+  const activeBackgroundJob = backgroundChat.jobs.find((job) =>
+    job.sessionId === activeChatSessionId && (job.status === 'running' || job.status === 'queued'),
+  )
+  const hasUnconfirmedBackground = backgroundChat.unconfirmed.some(({ turn }) => turn.sessionId === activeChatSessionId)
+  const latestBackgroundJob = backgroundChat.jobs.filter((job) => job.sessionId === activeChatSessionId).at(-1)
+  const acceptedMessageIds = new Set(backgroundChat.jobs.flatMap((job) =>
+    job.sessionId === activeChatSessionId && ['queued', 'running', 'done'].includes(job.status)
+      ? job.batchMessageIds ?? [] : [],
+  ))
+  const backgroundJobText = hasUnconfirmedBackground ? '正在确认 VPS 是否收到消息…'
+    : activeBackgroundJob?.status === 'running' ? '小机正在后台回复'
+    : activeBackgroundJob ? '后台已排队'
+    : latestBackgroundJob && ['error', 'timed_out', 'interrupted'].includes(latestBackgroundJob.status)
+      ? latestBackgroundJob.error : isStreaming ? '本轮正在前台处理，请保持页面打开' : undefined
+  const stopBackgroundReply = activeBackgroundJob
+    ? () => { void cancelBackgroundChat(activeBackgroundJob.id).catch((error) => setChatError(error.message)) }
+    : undefined
 
   // Triggered by the "手动压缩对话" button in the chat header. Runs the
   // same compressIfNeeded path that auto-compression uses, but with
@@ -1489,6 +1545,10 @@ const App = () => {
         (m) => m.id === assistantMessageId || m.clientId === assistantMessageId,
       )
       if (!target || target.role !== 'assistant') return
+      if (hasPendingBackgroundChat(target.sessionId)) {
+        setChatError('请先停止后台回复，再重新生成这条消息。')
+        return
+      }
       const sessionMessages = all
         .filter((m) => m.sessionId === target.sessionId)
         .sort(
@@ -1513,7 +1573,7 @@ const App = () => {
       // Re-stream using the existing user message (skipUser = true)
       await sendMessage(target.sessionId, priorUser.content, { skipUser: true })
     },
-    [sendMessage, cancelBatchTimer, deleteChatMessages],
+    [sendMessage, cancelBatchTimer, deleteChatMessages, hasPendingBackgroundChat],
   )
 
   const editUserMessage = useCallback(
@@ -1525,6 +1585,10 @@ const App = () => {
         (m) => m.id === userMessageId || m.clientId === userMessageId,
       )
       if (!target || target.role !== 'user') return false
+      if (hasPendingBackgroundChat(target.sessionId)) {
+        setChatError('请先停止后台回复，再编辑这条消息。')
+        return false
+      }
       const sessionMessages = all
         .filter((m) => m.sessionId === target.sessionId)
         .sort(
@@ -1543,7 +1607,7 @@ const App = () => {
       await sendMessage(target.sessionId, trimmed)
       return true
     },
-    [sendMessage, cancelBatchTimer, deleteChatMessages],
+    [sendMessage, cancelBatchTimer, deleteChatMessages, hasPendingBackgroundChat],
   )
 
   const removeMessage = useCallback(
@@ -1580,10 +1644,10 @@ const App = () => {
         if (prevEmoji === emoji) return // 再点同一个 = 撤销，不再落新的
       }
       const excerpt = buildReactionExcerpt(target.content)
-      persistUserMessage(sessionId, buildUserReactionContent(emoji, excerpt), [], {
+      const reactionMessageId = persistUserMessage(sessionId, buildUserReactionContent(emoji, excerpt), [], {
         reactTo: { id: targetKey, ...(excerpt ? { excerpt } : {}) },
       })
-      armBatchTimer(sessionId)
+      armBatchTimer(sessionId, reactionMessageId)
     },
     [persistUserMessage, armBatchTimer, deleteChatMessages],
   )
@@ -1745,6 +1809,10 @@ const App = () => {
                 sessionsReady={sessionsReady}
                 isStreaming={isStreaming}
                 onStopStreaming={handleStopStreaming}
+                acceptedMessageIds={acceptedMessageIds}
+                backgroundJobText={backgroundJobText}
+                backgroundDrafts={backgroundChat.drafts}
+                onStopBackgroundReply={stopBackgroundReply}
                 onComposerActivity={notifyComposerActivity}
                 onOpenDrawer={() => setDrawerOpen(true)}
                 onCloseDrawer={() => setDrawerOpen(false)}
@@ -1986,6 +2054,10 @@ const ChatRoute = ({
   sessionsReady,
   isStreaming,
   onStopStreaming,
+  acceptedMessageIds,
+  backgroundJobText,
+  backgroundDrafts,
+  onStopBackgroundReply,
   onComposerActivity,
   onOpenDrawer,
   onCloseDrawer,
@@ -2028,6 +2100,10 @@ const ChatRoute = ({
   sessionsReady: boolean
   isStreaming: boolean
   onStopStreaming: () => void
+  acceptedMessageIds: ReadonlySet<string>
+  backgroundJobText?: string
+  backgroundDrafts: ChatMessage[]
+  onStopBackgroundReply?: () => void
   onComposerActivity: () => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
@@ -2207,7 +2283,11 @@ const ChatRoute = ({
       <ChatPage
         key={activeSession.id}
         session={activeSession}
-        messages={activeMessages}
+        messages={mergeMessages(activeMessages, backgroundDrafts.filter((draft) =>
+          draft.sessionId === activeSession.id && !activeMessages.some((message) =>
+            message.id === draft.id || (message.clientId && message.clientId === draft.clientId),
+          ),
+        ))}
         onLoadHistory={user ? loadHistory : undefined}
         onOpenDrawer={onOpenDrawer}
         onSendMessage={(text, options) => onSendMessage(activeSession.id, text, options)}
@@ -2219,6 +2299,9 @@ const ChatRoute = ({
         }
         isStreaming={isStreaming}
         onStopStreaming={onStopStreaming}
+        acceptedMessageIds={acceptedMessageIds}
+        backgroundJobText={backgroundJobText}
+        onStopBackgroundReply={onStopBackgroundReply}
         onComposerActivity={onComposerActivity}
         enabledModels={enabledModels}
         defaultModel={defaultModel}

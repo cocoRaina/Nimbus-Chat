@@ -21,7 +21,7 @@ export function useChatComposer({
   applySnapshot: (sessions: ChatSession[], messages: ChatMessage[]) => void
   activeChatStreamRef: RefObject<ChatStream | null>
   setIsStreaming: (value: boolean) => void
-  armBatchTimer: (sessionId: string) => void
+  armBatchTimer: (sessionId: string, messageId?: string) => void
   cancelBatchTimer: (sessionId: string) => void
 }) {
   const persistUserMessage = useCallback(
@@ -119,6 +119,7 @@ export function useChatComposer({
             )
           })
       }
+      return clientId
     },
     [applySnapshot, cancelBatchTimer, messagesRef, sessionsRef, user],
   )
@@ -161,8 +162,8 @@ export function useChatComposer({
       const finalContent = toneParts.length > 0
         ? `${baseContent}（语气：${toneParts.join('·')}）`
         : baseContent
-      persistUserMessage(sessionId, finalContent, options?.attachments ?? [])
-      if (!options?.silent) armBatchTimer(sessionId)
+      const messageId = persistUserMessage(sessionId, finalContent, options?.attachments ?? [])
+      if (!options?.silent) armBatchTimer(sessionId, messageId)
     },
     [persistUserMessage, armBatchTimer],
   )

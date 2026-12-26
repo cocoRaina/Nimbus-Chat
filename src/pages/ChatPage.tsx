@@ -175,6 +175,9 @@ export type ChatPageProps = {
   onReactToMessage: (messageId: string, emoji: string) => void | Promise<void>
   isStreaming: boolean
   onStopStreaming: () => void
+  acceptedMessageIds: ReadonlySet<string>
+  backgroundJobText?: string
+  onStopBackgroundReply?: () => void
   // 连发：用户在输入框打字时调用，用来推后「自动回复」定时器，避免还在
   // 打下一条时 AI 就抢着回复（见 App.tsx queueUserMessage）。
   onComposerActivity?: () => void
@@ -299,7 +302,7 @@ type MessageRowProps = {
   reaction?: string
   // 发送状态（仅最新一条 user 消息）：写云端期间显示转动的小时钟；
   // 落库后不再显示任何标记（✓✓ 已按用户要求移除）。
-  tick?: 'sending' | 'failed'
+  tick?: 'sending' | 'failed' | 'sent' | 'accepted'
   onStartLongPress: (event: ReactPointerEvent<HTMLDivElement>, messageId: string) => void
   onCancelLongPress: () => void
   onContextMenuOpen: (event: ReactMouseEvent<HTMLDivElement>, messageId: string) => void
@@ -402,7 +405,7 @@ const MessageRow = memo(function MessageRow({
   const hasExtras =
     !!reasoningText ||
     (message.meta?.tool_calls?.length ?? 0) > 0 ||
-    (message.meta?.flow?.length ?? 0) > 0 ||
+    message.meta?.flow?.some((event) => event.type === 'thinking' && event.content.trim()) ||
     (message.meta?.attachments?.length ?? 0) > 0 ||
     !!dialReason ||
     !!dndMark
@@ -524,6 +527,16 @@ const MessageRow = memo(function MessageRow({
         <span className="msg-tick sending" aria-label="发送中">
           <SendingClock />
         </span>
+      ) : tick === 'sent' || tick === 'accepted' ? (
+        <span className={'msg-tick ' + tick} role="img"
+          aria-label={tick === 'accepted' ? '后台已接收这条消息，可以退出' : '消息已发出，尚未确认后台接手'}
+          title={tick === 'accepted' ? '后台已接收这条消息，可以退出' : '消息已发出，尚未确认后台接手'}>
+          <svg width="18" height="13" viewBox="0 0 20 14" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M1.5 7.5 5 11 13 3" />
+            {tick === 'accepted' && <path d="M9.5 10 10.5 11 18.5 3" />}
+          </svg>
+        </span>
       ) : tick === 'failed' ? (
         <span className="msg-tick failed" aria-label="发送失败" style={{ color: '#e74c3c', fontSize: '0.7rem', opacity: 0.85 }}>
           ⚠ 发送失败
@@ -588,6 +601,9 @@ const ChatPage = ({
   onReactToMessage,
   isStreaming,
   onStopStreaming,
+  acceptedMessageIds,
+  backgroundJobText,
+  onStopBackgroundReply,
   onComposerActivity,
   enabledModels,
   defaultModel,
@@ -814,7 +830,8 @@ const ChatPage = ({
         }
       } else {
         const emoji = extractReaction(m.content)
-        if (emoji && lastUserId) map.set(lastUserId, emoji)
+        const targetId = (m.meta?.reactTo?.id ? rowIdByKey.get(m.meta.reactTo.id) : undefined) ?? lastUserId
+        if (emoji && targetId && !m.meta?.streaming) map.set(targetId, emoji)
         if (stripReactionTokens(m.content).trim()) lastAssistantId = m.id
       }
     }
@@ -1528,10 +1545,16 @@ const ChatPage = ({
     setOpenAttachMenu(false)
     setFileError('')
     const fallback = pendingAttachments.some((attachment) => attachment.type === 'file') ? fileOnlyMessage : '（已附图）'
-    await onSendMessage(
-      payload || fallback,
-      pendingAttachments.length > 0 ? { attachments: pendingAttachments } : undefined,
-    )
+    try {
+      await onSendMessage(
+        payload || fallback,
+        pendingAttachments.length > 0 ? { attachments: pendingAttachments } : undefined,
+      )
+    } catch {
+      setDraft((current) => current || draft)
+      setPendingAttachments((current) => current.length ? current : pendingAttachments)
+      setQuoted((current) => current ?? quoted)
+    }
   }
 
   const handleEdit = (message: ChatMessage) => {
@@ -2304,6 +2327,8 @@ const ChatPage = ({
             if (
               message.role === 'assistant' &&
               !message.content?.trim() &&
+              !message.meta?.tool_calls?.length &&
+              !message.meta?.flow?.some((event) => event.type === 'thinking' && event.content.trim()) &&
               (message.meta?.streaming ||
                 message.pending ||
                 (isStreaming && index === displayedMessages.length - 1))
@@ -2323,12 +2348,13 @@ const ChatPage = ({
                   avatarLabel={message.role === 'user' ? '我的头像' : `${assistantName}的头像`}
                   reaction={reactionByMessageId.get(message.id)}
                   tick={
-                    message.role === 'user' && message.meta?.sendFailed
-                      ? 'failed'
-                      : user && message.role === 'user' && message.id === lastUserMessageId &&
-                          (message.pending || message.id === message.clientId)
-                        ? 'sending'
-                        : undefined
+                    message.role !== 'user' ? undefined
+                      : message.meta?.sendFailed ? 'failed'
+                      : !user || !message.clientId ? undefined
+                      : acceptedMessageIds.has(message.clientId) ? 'accepted'
+                      : message.pending || message.id === message.clientId
+                        ? message.id === lastUserMessageId ? 'sending' : undefined
+                        : 'sent'
                   }
                   onStartLongPress={startLongPress}
                   onCancelLongPress={cancelLongPress}
@@ -2363,6 +2389,12 @@ const ChatPage = ({
       {/* tool status now shows in the header subtitle (same slot as 正在输入),
           so it never collides with the floating composer */}
       <form ref={composerFormRef} className={`chat-composer glass-card${composerDocked ? ' composer-docked' : ''}`} onSubmit={handleSubmit}>
+        {backgroundJobText && (
+          <div className="chat-background-job" role="status">
+            <span>{backgroundJobText}</span>
+            {onStopBackgroundReply && <button type="button" onClick={onStopBackgroundReply}>停止</button>}
+          </div>
+        )}
         {editingMessageId ? (
           <div className="quote-preview">
             <span className="quote-preview-label">✏️ 编辑中</span>
