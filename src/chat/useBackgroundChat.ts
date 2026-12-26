@@ -145,12 +145,8 @@ export function useBackgroundChat(userId: string | undefined) {
     if (!userId || (!enabled && !readAccepted(userId).length && !readOutbox(userId).length)) return
     let live = true
     let polling = false
-    let lastChecked = 0
     const refresh = async () => {
       if (!live || polling || document.visibilityState === 'hidden') return
-      const running = stateRef.current.jobs.some(isPending) || readOutbox(userId).length > 0
-      if (!running && Date.now() - lastChecked < 4500) return
-      lastChecked = Date.now()
       polling = true
       try {
         const before = stateRef.current
@@ -175,20 +171,29 @@ export function useBackgroundChat(userId: string | undefined) {
     // Defer initial state publication so the effect remains a subscription.
     queueMicrotask(() => { if (live) publish(userId, initial) })
     void refresh()
-    const timer = window.setInterval(() => void refresh(), 1250)
+    // When idle, sync on startup, reconnect and return to the foreground only.
+    const timer = window.setInterval(() => {
+      const { jobs, unconfirmed } = stateRef.current
+      if (unconfirmed.length || jobs.some(isPending)) void refresh()
+    }, 1250)
+    window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       live = false
       window.clearInterval(timer)
+      window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [enabled, userId, publish, submitSaved])
 
-  const hasPending = useCallback((sessionId: string) => Boolean(userId && (
-    (stateRef.current.owner === userId && stateRef.current.jobs.some((job) => job.sessionId === sessionId && isPending(job))) ||
-    readAccepted(userId).some((job) => job.sessionId === sessionId) ||
-    readOutbox(userId).some((entry) => entry.turn.sessionId === sessionId)
-  )), [userId])
+  const hasPending = useCallback((sessionId: string) => {
+    if (!userId) return false
+    const current = stateRef.current
+    const { jobs, unconfirmed } = current.owner === userId ? current
+      : { jobs: readAccepted(userId), unconfirmed: readOutbox(userId) }
+    return jobs.some(job => job.sessionId === sessionId && isPending(job)) ||
+      unconfirmed.some(entry => entry.turn.sessionId === sessionId)
+  }, [userId])
 
   const submit = useCallback(async ({
     sessionId, batchMessageIds, context, model, reasoning,

@@ -1,14 +1,20 @@
+const { createClient } = require('@supabase/supabase-js')
 const cron = require('node-cron')
 const { runWake } = require('./autonomousWake')
 
 function mountWakeRoutes(app, { authenticate, logOp }) {
   // ══ Wake Status (前端用来显示"沈暮在忙") ══════════════════════════════
+  let supa
   app.get('/api/wake-status', authenticate, async (_req, res) => {
     try {
-      const { data } = await supa.from('autonomous_state').select('busy, last_note, mood').eq('id', 1).maybeSingle()
+      supa ??= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const { data, error } = await supa.from('autonomous_state').select('busy, last_note, mood').eq('id', 1).maybeSingle()
+      if (error) throw error
       res.json({ ok: true, busy: data?.busy === true, note: data?.last_note ?? '', mood: data?.mood ?? '' })
-    } catch (e) {
-      res.json({ ok: true, busy: false, note: '', mood: '' })
+    } catch {
+      res.status(503).json({ ok: false, error: '唤醒状态暂时不可用' })
     }
   })
 

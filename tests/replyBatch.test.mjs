@@ -83,3 +83,20 @@ test('a background reply holds the next batch and flushes the accumulated messag
   await advance(mock, 5000)
   assert.deepEqual(calls, [['chat', ['first', 'second']]])
 })
+
+test('a busy background session does not hold up another conversation', async ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const calls = []
+  let busy = true
+  const batch = createReplyBatch({
+    isBusy: id => id === 'a' && busy,
+    reply: async (id, ids) => { calls.push([id, ids]) },
+  })
+  batch.arm('a', 'a1')
+  batch.arm('b', 'b1')
+  await advance(mock, 5000)
+  assert.deepEqual(calls, [['b', ['b1']]])
+  busy = false
+  await advance(mock, 1000)
+  assert.deepEqual(calls, [['b', ['b1']], ['a', ['a1']]])
+})

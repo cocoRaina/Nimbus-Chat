@@ -81,9 +81,9 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
       .abortSignal(AbortSignal.timeout(10000)))
   }
 
-  async function readBatch(userId, sessionId, ids, signal) {
+  async function readBatch(userId, sessionId, ids, signal, columns = messageColumns) {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const found = result(await db.from('messages').select(messageColumns)
+      const found = result(await db.from('messages').select(columns)
         .eq('user_id', userId).eq('session_id', sessionId).eq('role', 'user').in('client_id', ids)
         .abortSignal(signal))
       const byId = new Map(found.map((row) => [row.client_id, row]))
@@ -220,10 +220,10 @@ function mountBackgroundChat(app, { authenticate, stateFile, env = process.env, 
     if (!payload || !selectBackgroundChatRoute(payload.selection, env)) return res.status(400).json({ ok: false, code: 'invalid_request' })
     const userId = req.backgroundChatUser
     try {
-      if (!result(await sessionQuery(userId, payload.sessionId))) return res.status(404).json({ ok: false, code: 'session_missing' })
       // A double tick means both the user rows and the durable job exist.
       if (!queue.read(userId, payload.id)) {
-        await readBatch(userId, payload.sessionId, payload.batchMessageIds, AbortSignal.timeout(4500))
+        if (!result(await sessionQuery(userId, payload.sessionId))) return res.status(404).json({ ok: false, code: 'session_missing' })
+        await readBatch(userId, payload.sessionId, payload.batchMessageIds, AbortSignal.timeout(4500), 'client_id')
       }
       const { code, job } = queue.enqueue(userId, payload)
       if (job?.status === 'queued' || job?.status === 'running') edgeTokens.set(payload.id, req.backgroundChatToken)

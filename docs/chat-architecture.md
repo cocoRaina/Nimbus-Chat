@@ -42,3 +42,9 @@ npm run build
 后台文字回复和自主唤醒共用 [modelClient.mjs](../supabase/functions/autonomous_wake/modelClient.mjs)，由同一处处理历史角色、模型参数和工具结果回放。唤醒仍使用原来的参数默认值。前台保留流式请求和缓存适配。前后台共用工具记录和历史摘要，后台在执行前校验本轮工具调用编号。手机在确认接收后只缓存任务回执，不把草稿和运行中的工具详情放进回执缓存。尚未确认的任务仍需暂存请求正文用于重试。
 
 [backgroundReceipts.ts](../src/chat/backgroundReceipts.ts) 负责合并乱序回执、选择中转缓存模式。VPS 预检仅接受约定模式，前后台共用 [relayIdentity.ts](../src/chat/relayIdentity.ts) 中的兼容版本。具体配置见[后台部署说明](background-chat.md)。
+
+## 任务刷新与唤醒状态
+
+后台任务在启动、回到前台和网络恢复时同步。有待确认或执行中的任务时才定期请求任务列表。当前会话等待后台回复时，其他会话已到发送时间的消息可以先提交。前台流式生成仍共用同一个发送通道。
+
+聊天页可见时通过 `GET /api/wake-status` 读取自主唤醒状态。数据库不可用时接口返回 503，页面不展示忙碌提示。它与消息是否收到双勾无关。

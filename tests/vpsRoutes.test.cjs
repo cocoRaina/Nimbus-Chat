@@ -6,7 +6,8 @@ const vm = require('node:vm')
 
 // Exercise the real module wiring without opening sockets, reading secrets,
 // running scheduled work, writing state, or invoking any shell commands.
-test('VPS registers the same routes and protects the private endpoints', () => {
+test('VPS registers the same routes and protects the private endpoints', async () => {
+  let wakeResult = { data: { busy: true } }
   const routes = new Map()
   const app = { use() {}, listen(_port, _host, ready) { ready() } }
   for (const method of ['get', 'post']) {
@@ -23,7 +24,12 @@ test('VPS registers the same routes and protects the private endpoints', () => {
     fs: { existsSync: () => false, mkdirSync() {}, writeFileSync() {} },
     'node:fs': {}, 'node:path': path, 'node:crypto': require('node:crypto'),
     child_process: {}, 'node:child_process': {}, 'node-cron': { schedule() {} },
-    './autonomousWake': { runWake() {} }, '@supabase/supabase-js': {},
+    './autonomousWake': { runWake() {} }, '@supabase/supabase-js': {
+      createClient: () => ({
+        from(table) { assert.equal(table, 'autonomous_state'); return this },
+        select() { return this }, eq() { return this }, maybeSingle() { return wakeResult },
+      }),
+    },
     'web-push': { generateVAPIDKeys: () => ({}), setVapidDetails() {} },
     puppeteer: {},
   }
@@ -47,5 +53,14 @@ test('VPS registers the same routes and protects the private endpoints', () => {
     'get /api/background-chat/jobs', 'post /api/background-chat/jobs', 'post /api/notify/send']) {
     assert.equal(routes.get(name)?.[0], authenticate, name)
   }
+  const [auth, getStatus] = routes.get('get /api/wake-status')
+  assert.equal(auth, authenticate)
+  const res = { status(code) { this.code = code; return this }, json(body) { this.body = body } }
+  await getStatus({}, res)
+  assert.equal(res.body.busy, true)
+  wakeResult = { error: new Error('offline') }
+  await getStatus({}, res)
+  assert.equal(res.code, 503)
+  assert.equal(res.body.ok, false)
   assert.equal(routes.size, 58)
 })

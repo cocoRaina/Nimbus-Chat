@@ -174,21 +174,22 @@ const App = () => {
   // ── Autonomous busy state ──────────────────────────────────────────
   const [autonomousBusy, setAutonomousBusy] = useState(false)
   useEffect(() => {
-    if (!isVpsConfigured()) return
+    if (!location.pathname.startsWith('/chat/') || !isVpsConfigured()) return
     let cancelled = false
     const poll = async () => {
+      if (document.visibilityState !== 'visible') return
       try {
-        const res = await vfetch('/api/autonomous-status')
-        if (!cancelled && res.ok) {
-          const j = await res.json()
-          setAutonomousBusy(!!j.busy)
-        }
-      } catch { /* ignore */ }
+        const res = await vfetch('/api/wake-status', { signal: AbortSignal.timeout(8000) })
+        const status = res.ok ? await res.json() : null
+        if (!cancelled) setAutonomousBusy(status?.busy === true)
+      } catch {
+        if (!cancelled) setAutonomousBusy(false)
+      }
     }
-    poll()
-    const id = setInterval(poll, 5000) // check every 5s
-    return () => { cancelled = true; clearInterval(id) }
-  }, [])
+    void poll()
+    const timer = window.setInterval(poll, 10000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [location.pathname])
 
   const [keepaliveEnabled, setKeepaliveEnabled] = useState(() => getKeepaliveEnabled())
   const keepaliveEnabledRef = useRef(keepaliveEnabled)

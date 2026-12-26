@@ -16,16 +16,20 @@ export function createReplyBatch({
     clearTimeout(timer)
     timer = undefined
 
-    const next = pending.entries().next()
-    if (next.done) return
-    const [sessionId, { dueAt, messageIds }] = next.value
-    if (dispatching) return
-    if (dueAt > Date.now() || isBusy(sessionId)) {
-      const delay = dueAt > Date.now() ? dueAt - Date.now() : REPLY_DELAY_MS
+    if (dispatching || !pending.size) return
+    const now = Date.now()
+    // Only a busy conversation waits. Another batch can be ready first.
+    let delay = REPLY_DELAY_MS
+    const next = Array.from(pending).find(([sessionId, { dueAt }]) => {
+      if (dueAt <= now && !isBusy(sessionId)) return true
+      delay = Math.min(delay, dueAt > now ? dueAt - now : 1000)
+      return false
+    })
+    if (!next) {
       timer = setTimeout(schedule, delay)
       return
     }
-
+    const [sessionId, { messageIds }] = next
     pending.delete(sessionId)
     if (composingSession === sessionId) composingSession = undefined
     dispatching = true
