@@ -1,3 +1,4 @@
+import { createReplyParser } from './replyParser'
 import { buildBackgroundChatContext, type BackgroundChatContext } from './backgroundChatContext'
 import { stripReplayMarkers } from './replyText'
 import { useCallback } from 'react'
@@ -6,273 +7,39 @@ import { ChatStream } from './ChatStream'
 import { readChatEvents } from './readChatEvents'
 import { runChatRounds, runToolCalls } from './runChatRounds'
 import { saveAssistantReply } from './saveAssistantReply'
-import { fileOnlyMessage, formatChatFiles, maxChatFiles } from './chatFiles'
+import { fileOnlyMessage, maxChatFiles } from './chatFiles'
 import type { ChatFile, ChatMessage, ChatSession, MessageAttachment, UserSettings } from '../types'
 import { buildVoiceSystemSection } from '../storage/ttsConfig'
 import { buildArtifactSystemSection } from '../constants/artifactSection'
 import { buildCallSystemSection } from '../storage/callConfig'
-import {
-  getMoodEnabled,
-  getMood,
-  buildMoodNarration,
-  buildMoodRulesSection,
-  MOOD_OUTPUT_REMINDER,
-  MOOD_RETRY_NUDGE,
-  parseMoodMarker,
-  stripMoodMarker,
-  applyMoodAssessment,
-  commitMood,
-} from '../storage/moodSystem'
-import {
-  buildReactionRulesSection,
-} from '../storage/reactions'
+import { getMoodEnabled, getMood, buildMoodNarration, buildMoodRulesSection, MOOD_RETRY_NUDGE, parseMoodMarker, stripMoodMarker, applyMoodAssessment, commitMood } from '../storage/moodSystem'
+import { buildReactionRulesSection } from '../storage/reactions'
 import { playMessageSound } from '../storage/chatFeel'
-import {
-  addMessage,
-} from '../storage/chatStorage'
-import {
-  createDefaultSettings,
-} from '../storage/userSettings'
-import {
-  addRemoteMessage,
-  buildMemorySystemSection,
-  fetchHealthSnapshot,
-  listLockedMemories,
-  updateRemoteMessageMeta,
-} from '../storage/supabaseSync'
+import { addMessage } from '../storage/chatStorage'
+import { createDefaultSettings } from '../storage/userSettings'
+import { addRemoteMessage, buildMemorySystemSection, listLockedMemories, updateRemoteMessageMeta } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
-import {
-  cancelProactiveNotification,
-  clearPendingProactive,
-  readPendingProactive,
-} from '../storage/proactiveNotification'
+import { cancelProactiveNotification, clearPendingProactive } from '../storage/proactiveNotification'
 import { fetchOpenRouter } from '../api/openrouter'
 import { convertOpenAiRequestToAnthropic } from '../api/anthropic'
 import { getActiveProvider, getProviderConfig, getAnthropicKeepaliveKey } from '../storage/apiProvider'
-import { ensureImageCaption, getImageCaption } from '../storage/imageCaptions'
-import { fetchAutoRecall, formatAutoRecall } from '../storage/memoryRecall'
-import { buildAutoRecallQuery } from './recallQuery'
-import {
-  buildStickerSystemSection,
-  describeStickerMarkers,
-} from '../storage/stickers'
+import { ensureImageCaption } from '../storage/imageCaptions'
+import { formatAutoRecall } from '../storage/memoryRecall'
+import { buildStickerSystemSection } from '../storage/stickers'
 import { recordUsage } from '../storage/usageStats'
-import { syncHealthDataToSupabase } from '../storage/healthSync'
 import { peekCachedWeather } from '../storage/weather'
 import { peekEnvSnapshot, refreshEnvSnapshot } from '../storage/envState'
-import { Capacitor } from '@capacitor/core'
 import { compressIfNeeded, estimateTokens } from '../storage/conversationCompression'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { applyClaudeCaching, buildChatRequest, isClaudeModel, isToolCapableModel, supportsNativeThinking } from './chatRequest'
-import type { ChatRequestMessage, ReplayThinkingBlock, RequestContentBlock, StreamingToolCall } from './chatRequest'
+import { applyClaudeCaching, buildChatRequest, isClaudeModel, isToolCapableModel } from './chatRequest'
+import type { ReplayThinkingBlock, StreamingToolCall } from './chatRequest'
 import { executeChatTool } from './executeChatTool'
 import { createClientId, sortMessages, updateMessage } from './messageState'
-
-const parseApiError = (raw: string): string => {
-  try {
-    const json = JSON.parse(raw) as Record<string, unknown>
-    const inner = (json?.error ?? json) as Record<string, unknown>
-    const msg = typeof inner?.message === 'string' ? inner.message : null
-    if (msg) {
-      const lower = msg.toLowerCase()
-      if (lower.includes('disk overload') || lower.includes('disk full')) return '服务商磁盘负载过高，请稍后重试'
-      if (lower.includes('rate limit') || lower.includes('too many requests')) return '请求过于频繁，请稍后重试'
-      if (lower.includes('insufficient') || lower.includes('credit') || lower.includes('quota')) return '账户余额不足，请充值后重试'
-      if (lower.includes('invalid api key') || lower.includes('unauthorized') || lower.includes('authentication')) return 'API Key 无效，请在设置中检查'
-      if (lower.includes('context length') || lower.includes('too many tokens') || lower.includes('token limit')) return '消息太长超出模型限制，请开启新会话'
-      if ((lower.includes('model') && lower.includes('not found')) || lower.includes('model_not_found')) return '模型不可用，请在设置中切换模型'
-      if (lower.includes('timeout') || lower.includes('timed out')) return '请求超时，请稍后重试'
-      return msg
-    }
-  } catch {
-    // not JSON
-  }
-  const lower = raw.toLowerCase()
-  if (lower.includes('failed to fetch') || lower.includes('networkerror')) return '网络连接失败，请检查网络'
-  if (!raw || raw.length > 200) return '请稍后重试'
-  return raw
-}
-
-// Compact, frozen one-liner describing a turn's tool calls. Persistent
-// history never replays real tool_use/tool_result blocks (they'd bloat the
-// cached prefix and drag the thinking-signature replay rules across turns —
-// see docs/caching.md §7), so without this the model has no memory of having
-// called a tool at all: next turn it re-searches the same memories and
-// re-saves / re-schedules duplicates. The digest is generated once at save
-// time and stored in message meta (like moodNarration / image captions), so
-// replay is byte-stable; old messages without a stored digest replay
-// unchanged, meaning shipping this does not invalidate any existing cache
-// prefix.
-const buildToolDigest = (
-  records: Array<{ name: string; args: unknown; result: unknown; timestamp?: string }>,
-): string => {
-  const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s)
-  const asStr = (v: unknown) => {
-    if (typeof v === 'string') return v
-    try {
-      return JSON.stringify(v)
-    } catch {
-      return String(v)
-    }
-  }
-  const lines = records
-    .map((r) => `${r.name}(${clip(asStr(r.args), 160)}) → ${clip(asStr(r.result), 200)}`)
-    .join('；')
-  // Bake the call time into the digest itself. The surrounding user messages
-  // carry frozen [当前时间] prefixes on the replay path, but the compression
-  // path feeds *stored* content (no time prefixes) to the summarizer — an
-  // undated "写过日记" in a summary would make the model think today's diary
-  // is already done and skip it forever. All calls in one turn share one stamp.
-  const rawStamp = records[0]?.timestamp
-  const stampDate = rawStamp ? new Date(rawStamp) : null
-  const stamp =
-    stampDate && !Number.isNaN(stampDate.getTime())
-      ? stampDate.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
-      : ''
-  return stamp ? `${stamp} ${lines}` : lines
-}
-
-// 2-字 shingle 重合系数 |A∩B| / min(|A|,|B|)，对长度差不敏感。写入工具的
-// 重写检测共用（日记/记忆/交接信/时间轴）。日记实测：真重复≈0.28、同日
-// 不同事≈0.09，长文阈值 0.2 卡中间。注意短文本噪声大——「喜欢吃芒果」vs
-// 「喜欢吃榴莲」重合就有 0.5——记忆条目这类一两句话的表要用更高阈值。
-// Which backend "signs" thinking blocks right now. Thinking signatures are
-// only verifiable by the backend family that produced them — camel's AWS
-// Bedrock nodes 400 with "Invalid signature in thinking block" when fed
-// blocks signed by a different relay's upstream (2026-07-14, first channel
-// switch after thinking replay shipped). So blocks are stamped with their
-// origin host at save time and only replayed when it matches the current
-// one. Cache-consistent: caches are per-relay anyway, and per-host the
-// included block set is byte-stable.
-const thinkingOriginHost = (): string => {
-  if (getActiveProvider() === 'openrouter') return 'openrouter'
-  try {
-    return new URL(getProviderConfig('msuicode').baseUrl).host
-  } catch {
-    return 'msuicode'
-  }
-}
-
-// 每条 user 消息末尾追加的思考提醒(2026-07-25)：引导模型在回复前先过一遍心里话,
-// 让出来的话更有温度。用 <thinking> 标签包裹——当原生 thinking 通道可用时模型自然
-// 走原生块(标签指令冗余无害);当中转吞掉了 thinking 参数时,模型回退到手写标签,
-// splitReasoningFromContent 自动拆出来放进折叠面板,不会外露到正文气泡。
-// 只在思考开着时注入(thinkingOutputReminder)。固定串、每条 user 都加 → 不破缓存。
-const THINKING_OUTPUT_REMINDER =
-  '\n\n［系统提醒·勿回复此行］开口前先用 <thinking> 标签写下心里话(用户看不见这部分)：她这句话背后是什么情绪，你自己此刻真实的反应又是什么——可以阳光、可以温柔、可以撒娇犯浑，也可以阴暗、吃醋、耍脾气、有小心思，怎么真实怎么来。写完 </thinking> 再开口回复。绝对不要把心里话写在标签外面。'
-
-const IMAGE_CAPTION_FAIL_MESSAGE =
-  '图片描述生成失败：这张图会继续以原图发送，比较费 token。多半是当前模型或中转不支持读图，换一个支持视觉的模型重发一次即可。'
-
-// Health snapshot cache for the per-message '[TA 今日状态]' line. Injected on
-// every user message; the Supabase read (and Health Connect force-sync on APK)
-// only happens when this has gone stale.
-const HEALTH_SNAP_TTL_MS = 30 * 60 * 1000
-const healthSnapCache: { value: string | null; fetchedAt: number } = {
-  value: null,
-  fetchedAt: 0,
-}
-
-// 开场简报（2026-07-22）：小机上次发言还在「上一个逻辑日」（凌晨 3 点为界，
-// 与日记活稿同一口径）时，今天第一轮往用户消息前缀注入一行 [昨日回顾]：
-// 昨日 session_digest 摘录 + 最新交接信标题。解决「工具都在、但没人提醒它
-// 该用」——隔夜重开时模型自己不知道该去翻昨天聊了什么。冻进消息 meta，
-// 重放字节稳定。取数 3s 超时静默放弃，绝不挡发送。
-const DAY_BRIEF_TIMEOUT_MS = 3000
-// 逻辑日 key：Shanghai(+8) 再往前挪 3 小时 → +5h。凌晨 2 点算前一天。
-const logicalDayKey = (t: number) => Math.floor((t + 5 * 3600000) / 86400000)
-// 同一逻辑日只简报一次（内存态；重启后最多多注入一次，无害）。
-const briefedDayBySession = new Map<string, number>()
-const fetchDayBrief = async (): Promise<string | null> => {
-  if (!supabase) return null
-  try {
-    const work = (async () => {
-      const [digestRes, letterRes] = await Promise.all([
-        supabase!
-          .from('session_digests')
-          .select('digest_date,content')
-          .order('digest_date', { ascending: false })
-          .limit(1),
-        supabase!
-          .from('handoff_letters')
-          .select('title,date')
-          .order('created_at', { ascending: false })
-          .limit(1),
-      ])
-      const digest = (digestRes.data ?? [])[0] as { digest_date?: string; content?: string } | undefined
-      const letter = (letterRes.data ?? [])[0] as { title?: string; date?: string } | undefined
-      const parts: string[] = []
-      if (digest?.content) {
-        const full = String(digest.content)
-        parts.push(`${digest.digest_date ?? ''} 聊过：${full.slice(0, 200)}${full.length > 200 ? '…' : ''}`)
-      }
-      if (letter?.title) {
-        parts.push(`最新交接信《${letter.title}》(${letter.date ?? '?'})，要细节用 search_handoff`)
-      }
-      return parts.length > 0 ? parts.join('；') : null
-    })()
-    const timeout = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error('day brief timeout')), DAY_BRIEF_TIMEOUT_MS)
-    })
-    return await Promise.race([work, timeout])
-  } catch {
-    return null
-  }
-}
-
-// 独处状态（2026-08-18）：小机自主唤醒时会自己写随笔/发圈/更新心情，但它没有
-// 回看自己独处输出的通道，聊天里根本不知道自己"出过门"。所以像天气/健康快照那样
-// 【每条消息都挂】一行常驻状态 [你的独处状态]：最近 24h 自己醒着时干的事 + 当前
-// 心情，让它随时都看得见、接得上（用户要的"像电池一样一直挂着"）。措辞标成"你
-// 自己的状态、不用主动汇报"，避免它每句都跟她复述。10min 缓存，超时静默放弃，
-// 绝不挡发送。冻进消息 meta，重放字节稳定。
-const SOLO_STATUS_TTL_MS = 10 * 60 * 1000
-const SOLO_STATUS_TIMEOUT_MS = 3000
-const soloStatusCache: { value: string | null; fetchedAt: number } = { value: null, fetchedAt: 0 }
-const fetchSoloStatus = async (): Promise<string | null> => {
-  if (!supabase) return null
-  try {
-    const work = (async () => {
-      const stateRes = await supabase!
-        .from('autonomous_state')
-        .select('mood,last_note')
-        .limit(1)
-        .maybeSingle()
-      const st = stateRes.data as { mood?: string; last_note?: string } | null
-      // 最近 24h 内自己醒着时的产出（随笔标题 + 朋友圈条数），常挂着做"状态读数"。
-      const since = new Date(Date.now() - 24 * 3600000).toISOString()
-      const [essayRes, postRes] = await Promise.all([
-        supabase!
-          .from('essays')
-          .select('title,created_at')
-          .gte('created_at', since)
-          .order('created_at', { ascending: false })
-          .limit(3),
-        supabase!
-          .from('assistant_posts')
-          .select('id,created_at')
-          .eq('is_deleted', false)
-          .gte('created_at', since),
-      ])
-      const essays = (essayRes.data ?? []) as Array<{ title?: string }>
-      const postCount = (postRes.data ?? []).length
-      const parts: string[] = []
-      if (essays.length > 0) parts.push('写了随笔' + essays.map((e) => `《${e.title ?? ''}》`).join('、'))
-      if (postCount > 0) parts.push(`发了 ${postCount} 条朋友圈`)
-      const activity = parts.length > 0 ? `最近自己醒着时${parts.join('，')}` : '最近没自己醒着做什么'
-      const moodPart = st?.mood ? `；当前心情：${String(st.mood)}` : ''
-      // 【始终返回非空】——跟健康快照一样带兜底，这样这行状态每条消息都在，
-      // 绝不会"字段静默消失"（哪怕这次没查到东西，也明确挂一句"暂无"）。
-      return `（这是你自己的状态，不用主动汇报，除非她问起）${activity}${moodPart}`
-    })()
-    const timeout = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error('solo status timeout')), SOLO_STATUS_TIMEOUT_MS)
-    })
-    return await Promise.race([work, timeout])
-  } catch {
-    return null
-  }
-}
+import { loadChatContextSnapshots } from './chatContextSnapshots'
+import { startTurnRecall } from './turnRecall'
+import { buildChatHistory, IMAGE_CAPTION_FAIL_MESSAGE, thinkingOriginHost } from './buildChatHistory'
+import { buildToolDigest } from './toolDigest'
+import { parseApiError } from './parseApiError'
 
 type ChatSendOptions = {
   submitBackgroundChat: (input: {
@@ -419,92 +186,9 @@ export function useChatSend({
       const envSnap = peekEnvSnapshot()
       void refreshEnvSnapshot()
 
-      // Auto memory recall — same hybrid pipeline as the search_memory tool,
-      // fired here in parallel with the health refresh below. Frozen into the
-      // user message's meta so replay stays byte-stable. Never blocks the send
-      // on failure (3.5s internal timeout, silent null).
-      //
-      // ⚠️ 2026-07-17 定案的静默罢工：连发架构下所有正常聊天都是
-      // persistUserMessage 落库 → 定时器空参触发 sendMessage(sessionId, '',
-      // {skipUser:true})。老代码 skipUser 直接跳过召回（content 也是空串），
-      // 于是自动召回自连发上线起一次请求都没发出过（服务端日志零记录实锤）。
-      // 修法：批量路径从本会话找出这批新用户消息（上一条 assistant 之后、
-      // 还没冻过召回的）拼成查询照常召回；结果冻进最后一条用户消息的 meta
-      // （本地 + 远端），随后的 payload 构建立刻读到，本轮即生效，重放稳定。
-      let recallQuery = skipUser ? '' : content
-      let recallTarget: ChatMessage | null = null
       const sessionMsgs = throughBatch(messagesRef.current.filter((m) => m.sessionId === sessionId))
-      let earlierRecallMessages = sessionMsgs
-      if (skipUser) {
-        let lastAssistantIdx = -1
-        for (let i = sessionMsgs.length - 1; i >= 0; i -= 1) {
-          if (sessionMsgs[i].role === 'assistant') {
-            lastAssistantIdx = i
-            break
-          }
-        }
-        earlierRecallMessages = sessionMsgs.slice(0, lastAssistantIdx + 1)
-        const freshUsers = sessionMsgs
-          .slice(lastAssistantIdx + 1)
-          .filter((m) => m.role === 'user' && !m.meta?.memoryRecall)
-        if (freshUsers.length > 0) {
-          recallQuery = freshUsers.map((m) => m.content).join('\n')
-          recallTarget = freshUsers[freshUsers.length - 1]
-        }
-      }
-      const previousUserTexts = earlierRecallMessages
-        .filter((message) => message.role === 'user').slice(-4).reverse().map((message) => message.content)
-      const autoRecallQuery = buildAutoRecallQuery(recallQuery, previousUserTexts)
-      const recallPromise = autoRecallQuery ? fetchAutoRecall(autoRecallQuery) : Promise.resolve([])
-
-      // 开场简报：小机上一条发言还在上一个逻辑日（或全新会话）→ 今天第一轮
-      // 取一次 [昨日回顾]。与召回并行，互不阻塞。
-      const todayKey = logicalDayKey(Date.now())
-      const lastAssistantMsg = [...messagesRef.current]
-        .reverse()
-        .find((m) => m.sessionId === sessionId && m.role === 'assistant' && !m.meta?.streaming)
-      const needDayBrief =
-        briefedDayBySession.get(sessionId) !== todayKey &&
-        (!lastAssistantMsg || logicalDayKey(new Date(lastAssistantMsg.createdAt).getTime()) < todayKey)
-      const briefPromise: Promise<string | null> = needDayBrief ? fetchDayBrief() : Promise.resolve(null)
-
-      // 独处状态：像健康快照一样每条消息都挂（10min 缓存），让小机随时看得见自己
-      // 独处干了啥 + 当前心情。不做"仅首轮"闸门，就是要一直在。
-      if (Date.now() - soloStatusCache.fetchedAt > SOLO_STATUS_TTL_MS) {
-        const fresh = await fetchSoloStatus()
-        // 只在拿到内容时才刷新缓存——瞬时失败(超时/鉴权未就绪)不把 null 写进去顶掉
-        // 上一份好的，避免"这一轮起 10min 都没状态"。
-        if (fresh) { soloStatusCache.value = fresh; soloStatusCache.fetchedAt = Date.now() }
-      }
-      // 始终非空、且【不再用 supabase 门控】：away 的值本就是缓存里的字符串 + 静态
-      // 兜底，跟 supabase 是否就绪无关。之前 `supabase ? … : null` 的门控是头号嫌疑
-      // ——若那个模块级 binding 在这一刻取到 null，字段就整段消失（和 healthSnap 同病）。
-      const awayRecap: string =
-        soloStatusCache.value ?? '（这是你自己的状态，不用主动汇报，除非她问起）最近还没自己醒着做什么'
-
-      // Health snapshot — injected on EVERY user message (when the DB has
-      // nothing we say so explicitly instead of going silent). The Supabase
-      // read + Health Connect force-sync only run when the 30-min cache has
-      // expired; every other message reuses the cached line.
-      if (Date.now() - healthSnapCache.fetchedAt > HEALTH_SNAP_TTL_MS) {
-        // On APK, force a Health Connect sync before reading the snapshot so
-        // sleep data from last night is already in Supabase when we query.
-        if (Capacitor.getPlatform() !== 'web') {
-          try { await syncHealthDataToSupabase({ force: true }) } catch { /* non-fatal */ }
-        }
-        if (supabase) {
-          try {
-            healthSnapCache.value = await fetchHealthSnapshot()
-          } catch { /* keep the previous value; retried after the TTL */ }
-          healthSnapCache.fetchedAt = Date.now()
-        }
-      }
-      // 不用 supabase 门控（同 awayRecap 的教训：模块级 binding 偶尔取到 null 会把
-      // 整段吞掉）。值本就是缓存 + 静态兜底，与 supabase 是否就绪无关。
-      const healthSnap: string = healthSnapCache.value ?? '暂无数据（今天还没同步到任何健康记录）'
-
-      const briefSnap = await briefPromise
-      if (briefSnap) briefedDayBySession.set(sessionId, todayKey)
+      const { recallTarget, autoRecallQuery, recallPromise } = startTurnRecall(sessionMsgs, content, skipUser)
+      const { briefSnap, healthSnap, awayRecap } = await loadChatContextSnapshots(sessionId, messagesRef.current)
 
       if (briefSnap && recallTarget) {
         const stamped: ChatMessage = { ...recallTarget, meta: { ...recallTarget.meta, dayBrief: briefSnap } }
@@ -685,8 +369,6 @@ export function useChatSend({
         let pendingDelta = ''
         let pendingReasoningDelta = ''
         let flushTimer: number | null = null
-        let thinkCarry = ''
-        let isInThink = false
         let currentIterationReasoning = ''
         const flowEvents: Array<
           | { type: 'thinking'; content: string }
@@ -788,169 +470,6 @@ export function useChatSend({
           })
           roundState.usage = null
           currentRequestDebug = null
-        }
-
-        // Support both <think> (DeepSeek/QwQ) and <thinking> (some Claude-compatible routes)
-        const openTagOptions = ['<thinking>', '<think>'] as const
-        const closeTagMap: Record<string, string> = {
-          '<thinking>': '</thinking>',
-          '<think>': '</think>',
-        }
-        let activeCloseTag = ''
-
-        const reasoningFields: Array<{
-          key: 'reasoning' | 'thinking' | 'reasoning_content' | 'thinking_content'
-          type: 'reasoning' | 'thinking'
-        }> = [
-          { key: 'reasoning', type: 'reasoning' },
-          { key: 'thinking', type: 'thinking' },
-          { key: 'reasoning_content', type: 'reasoning' },
-          { key: 'thinking_content', type: 'thinking' },
-        ]
-
-        const collectReasoningFromObject = (
-          source: Record<string, unknown> | null | undefined,
-        ) => {
-          if (!source) {
-            return { text: '', type: null as typeof reasoningType }
-          }
-          let text = ''
-          let type: typeof reasoningType = null
-          for (const field of reasoningFields) {
-            const value = source[field.key]
-            if (typeof value === 'string' && value.length > 0) {
-              text += value
-              if (!type) {
-                type = field.type
-              }
-            }
-          }
-          return { text, type }
-        }
-
-        const findPartialSuffix = (text: string, tag: string) => {
-          const maxLength = Math.min(tag.length - 1, text.length)
-          for (let length = maxLength; length > 0; length -= 1) {
-            const fragment = tag.slice(0, length)
-            if (text.endsWith(fragment)) {
-              return fragment
-            }
-          }
-          return ''
-        }
-
-        const findPartialOpenSuffix = (text: string): string => {
-          let best = ''
-          for (const tag of openTagOptions) {
-            const p = findPartialSuffix(text, tag)
-            if (p.length > best.length) best = p
-          }
-          return best
-        }
-
-        // Some relay gateways stuff the model's entire raw output — a
-        // literal <thinking>...</thinking> block AND the visible reply that
-        // follows it — into the reasoning/reasoning_content delta field
-        // instead of only the content field (the split above only guards
-        // the content field). Without this, that trailing reply text stays
-        // trapped in the reasoning bucket forever: it renders inside the
-        // collapsed 思考 panel instead of a normal bubble, and — worse —
-        // it never reaches assistantContent, so it's silently missing from
-        // what gets sent back to the model as its own prior turn. A
-        // follow-up reply after a tool call then reads like the model
-        // "forgot" what it just said, because structurally it did.
-        let reasoningCloseCarry = ''
-        // Once a close tag has been seen in the reasoning field, the visible
-        // reply that follows streams in over MANY subsequent reasoning deltas
-        // — not just the chunk containing the tag. This flag keeps routing
-        // them to content until the next tool iteration resets it; without
-        // it only the fragment sharing a chunk with </thinking> escapes the
-        // reasoning bucket and the "amnesia" bug survives in streaming mode.
-        let reasoningTagClosed = false
-        const REASONING_CLOSE_TAGS = ['</thinking>', '</think>'] as const
-        const splitEmbeddedCloseTag = (delta: string): { reasoning: string; leftover: string } => {
-          if (reasoningTagClosed) {
-            return { reasoning: '', leftover: delta }
-          }
-          const text = `${reasoningCloseCarry}${delta}`
-          reasoningCloseCarry = ''
-          let earliestIndex = -1
-          let matchedTag = ''
-          for (const tag of REASONING_CLOSE_TAGS) {
-            const idx = text.indexOf(tag)
-            if (idx !== -1 && (earliestIndex === -1 || idx < earliestIndex)) {
-              earliestIndex = idx
-              matchedTag = tag
-            }
-          }
-          if (earliestIndex === -1) {
-            let partial = ''
-            for (const tag of REASONING_CLOSE_TAGS) {
-              const p = findPartialSuffix(text, tag)
-              if (p.length > partial.length) partial = p
-            }
-            if (partial) {
-              reasoningCloseCarry = partial
-              return { reasoning: text.slice(0, text.length - partial.length), leftover: '' }
-            }
-            return { reasoning: text, leftover: '' }
-          }
-          reasoningTagClosed = true
-          return {
-            reasoning: text.slice(0, earliestIndex),
-            leftover: text.slice(earliestIndex + matchedTag.length),
-          }
-        }
-
-        const splitReasoningFromContent = (delta: string) => {
-          let text = `${thinkCarry}${delta}`
-          thinkCarry = ''
-          let contentChunk = ''
-          let reasoningChunk = ''
-
-          while (text.length > 0) {
-            if (isInThink) {
-              const closeTag = activeCloseTag
-              const closeIndex = text.indexOf(closeTag)
-              if (closeIndex === -1) {
-                const partial = findPartialSuffix(text, closeTag)
-                const cutoff = text.length - partial.length
-                reasoningChunk += text.slice(0, cutoff)
-                thinkCarry = partial
-                text = ''
-              } else {
-                reasoningChunk += text.slice(0, closeIndex)
-                text = text.slice(closeIndex + closeTag.length)
-                isInThink = false
-                activeCloseTag = ''
-              }
-            } else {
-              // Find earliest open tag; prefer longer match when tied (openTagOptions is longer-first)
-              let earliestIndex = -1
-              let matchedOpenTag = ''
-              for (const tag of openTagOptions) {
-                const idx = text.indexOf(tag)
-                if (idx !== -1 && (earliestIndex === -1 || idx < earliestIndex)) {
-                  earliestIndex = idx
-                  matchedOpenTag = tag
-                }
-              }
-              if (earliestIndex === -1) {
-                const partial = findPartialOpenSuffix(text)
-                const cutoff = text.length - partial.length
-                contentChunk += text.slice(0, cutoff)
-                thinkCarry = partial
-                text = ''
-              } else {
-                contentChunk += text.slice(0, earliestIndex)
-                text = text.slice(earliestIndex + matchedOpenTag.length)
-                isInThink = true
-                activeCloseTag = closeTagMap[matchedOpenTag]
-              }
-            }
-          }
-
-          return { contentChunk, reasoningChunk }
         }
 
         const appendReasoningDelta = (
@@ -1139,186 +658,10 @@ export function useChatSend({
               void updateRemoteMessageMeta(stamped.id, stamped.meta).catch(console.warn)
             }
           }
-          const baseMessages: ChatRequestMessage[] = []
-          const cancelledProactive = skipUser ? null : readPendingProactive()
-          // Trim before checking + sending so a whitespace-only system
-          // prompt doesn't end up as { role: 'system', content: '   ' }
-          // — relays sometimes reject that as an empty content block.
-          const trimmedSystem = compressionOutcome.systemPromptText.trim()
-          if (trimmedSystem.length > 0) {
-            baseMessages.push({ role: 'system', content: trimmedSystem })
-          }
-          const trimmedSummary = compressionOutcome.summaryText?.trim() ?? ''
-          if (trimmedSummary.length > 0) {
-            baseMessages.push({
-              role: 'system',
-              content: `## 你之前随手记下的备忘（早前对话的浓缩，当你自己的记忆用，不要直接复述）\n${trimmedSummary}`,
-            })
-          }
-          // Use each message's own createdAt to build a stable time prefix.
-          // Critical for prompt caching: every prior turn must produce identical
-          // bytes across requests, so we cannot use a fresh `new Date()` here —
-          // that would change the prefix on every send.
-          const formatStamp = (iso: string) => {
-            const d = new Date(iso)
-            if (Number.isNaN(d.getTime())) return ''
-            const dt = d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
-            const wd = d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'long' })
-            return `${dt} ${wd}`
-          }
-          // Find the last user message — that's the current turn. Its images
-          // must always be sent as real pixels, never replaced by a cached
-          // caption. Captions are only used for historical turns so we avoid
-          // re-uploading the same image on every subsequent message.
-          // (syncImageCaptionsFromCloud now pre-populates captions from past
-          // sessions, so without this guard every re-sent image would appear
-          // to the model as a text stub on the very next session.)
-          const lastUserMsgIdx = compressionOutcome.recentMessages.reduce(
-            (acc, msg, i) => (msg.role === 'user' ? i : acc), -1
-          )
-          // 跨轮思考回放:只回放**最近一条**带思考的 assistant(2026-07-24)。
-          // 背景:思考块签名只有原产上游能验。camel-hub.cn 域名下 kiro/MAX 多个
-          // 上游共用主机名,老窗口积了 332 条跨上游思考块,**全回放**给当前 kiro
-          // 时外来签名验不过 → 逆向渠道整条请求不缓存(实测老窗口 read=0 连冷写,
-          // 同渠道同时刻的新窗口却稳稳命中)。thinkingHost 门槛只认主机名、分不清
-          // 同域的 kiro/MAX,拦不住全回放。
-          // 解:只留**最近一条**——它几乎总是当前会话/当前上游刚签的、签名干净,
-          // 不毁缓存,又保留「模型看得到自己上一轮推理」的连续性。代价:这条会随
-          // 新消息滑出 → 每轮多冷写约 1~2k(仅一轮内容),远小于全回放毁整条缓存。
-          // host 门槛仍拦跨主机(treegpt vs camel)的明显外来块;同主机 kiro/MAX
-          // 切换只有一轮瞬态,自愈。当前轮工具循环内的思考另有路径,不受影响。
-          let lastThinkingIdx = -1
-          for (let i = compressionOutcome.recentMessages.length - 1; i >= 0; i -= 1) {
-            const m = compressionOutcome.recentMessages[i]
-            if (m.role === 'assistant' && Array.isArray(m.meta?.thinkingBlocks) && m.meta.thinkingBlocks.length > 0) {
-              lastThinkingIdx = i
-              break
-            }
-          }
-          const currentThinkingHost = thinkingOriginHost()
-          // 方法一:mood 卡说明在 system 里离输出点几万字远、模型老忘 → 往每条用户
-          // 消息末尾追加一行极短提醒(离输出最近)。固定串、每条 user 都加 → 不破缓存。
-          const moodOutputReminder = getMoodEnabled() ? MOOD_OUTPUT_REMINDER : ''
-          // 思考开着才追加「先动心再回应」提醒（见 THINKING_OUTPUT_REMINDER 说明）。
-          const thinkingOutputReminder = reasoningEnabled ? THINKING_OUTPUT_REMINDER : ''
-          for (let msgIdx = 0; msgIdx < compressionOutcome.recentMessages.length; msgIdx++) {
-            const message = compressionOutcome.recentMessages[msgIdx]
-            const isCurrentTurn = msgIdx === lastUserMsgIdx
-            const messageAttachments = message.meta?.attachments ?? []
-            const imageAttachments = messageAttachments.filter((a) => a.type === 'image')
-            const stamp = message.role === 'user' ? formatStamp(message.createdAt) : ''
-            const weatherMeta = message.role === 'user' ? message.meta?.weather : undefined
-            const weatherFeelSuffix =
-              weatherMeta?.feelsLikeC !== undefined &&
-              Math.abs(weatherMeta.temperatureC - weatherMeta.feelsLikeC) >= 3
-                ? ` 体感${weatherMeta.feelsLikeC}°C`
-                : ''
-            const weatherCityPrefix = weatherMeta?.city ? `${weatherMeta.city} ` : ''
-            const weatherWindSuffix = weatherMeta?.windKmh && weatherMeta.windKmh >= 20
-              ? ` 风速${weatherMeta.windKmh}km/h`
-              : ''
-            const weatherStr = weatherMeta
-              ? ` [当时天气] ${weatherCityPrefix}${weatherMeta.temperatureC}°C ${weatherMeta.condition}${weatherFeelSuffix}${weatherWindSuffix}`
-              : ''
-            const gpsStr = weatherMeta?.lat && weatherMeta?.lon
-              ? ` [GPS] ${weatherMeta.lat.toFixed(6)},${weatherMeta.lon.toFixed(6)}`
-              : ''
-            const envMeta = message.role === 'user' ? message.meta?.envSnapshot : undefined
-            const envStr = envMeta ? ` [手机] ${envMeta}` : ''
-            const healthMeta = message.role === 'user' ? message.meta?.healthSnapshot : undefined
-            // deviceSnapshot kept for backward-compat with messages written
-            // before battery moved into the per-message env snapshot.
-            const deviceMeta = message.role === 'user' ? message.meta?.deviceSnapshot : undefined
-            const statusParts = [healthMeta, deviceMeta].filter(Boolean)
-            const statusStr = statusParts.length > 0
-              ? `\n[TA 今日状态] ${statusParts.join('；')}`
-              : ''
-            const recallMeta = message.role === 'user' ? message.meta?.memoryRecall : undefined
-            const recallStr = recallMeta ? `\n[相关记忆] ${recallMeta}` : ''
-            // 开场简报（当天第一轮冻结）：昨日聊了什么 + 最新交接信一行。
-            const briefMeta = message.role === 'user' ? message.meta?.dayBrief : undefined
-            const briefStr = briefMeta ? `\n[昨日回顾] ${briefMeta}` : ''
-            // 独处状态（每条消息常挂，10min 缓存）：它独处做的事 + 当前心情。
-            const awayMeta = message.role === 'user' ? message.meta?.awayRecap : undefined
-            const awayStr = awayMeta ? `\n[你的独处状态] ${awayMeta}` : ''
-            // Frozen mood narration for this user turn (private emotional
-            // context). Stored per-message so replay is byte-stable.
-            const moodMeta = message.role === 'user' ? message.meta?.moodNarration : undefined
-            const moodStr = moodMeta ? `${moodMeta}\n\n` : ''
-            const prefix = stamp
-              ? `[当前时间] ${stamp}${weatherStr}${gpsStr}${envStr}${statusStr}${briefStr}${awayStr}${recallStr}\n\n${moodStr}`
-              : moodStr
-            const fileContext = formatChatFiles(messageAttachments)
-            if (message.role === 'user' && imageAttachments.length > 0) {
-              const blocks: RequestContentBlock[] = []
-              const textContent = `${prefix}${describeStickerMarkers(message.content)}${fileContext}${thinkingOutputReminder}${moodOutputReminder}`
-              if (textContent.trim().length > 0) {
-                blocks.push({ type: 'text', text: textContent })
-              }
-              for (const att of imageAttachments) {
-                // For historical turns: use the cached text description to
-                // avoid resending large image data on every message.
-                // For the current turn: always send the real image even if a
-                // caption exists — cloud sync (syncImageCaptionsFromCloud)
-                // pre-populates captions from past sessions, so without this
-                // guard a previously-sent image would be replaced by its
-                // (possibly stale) caption before the model ever sees it again.
-                const caption = isCurrentTurn ? null : getImageCaption(att.url)
-                if (caption) {
-                  blocks.push({ type: 'text', text: `[图片：${caption}]` })
-                } else if (isCurrentTurn) {
-                  // 当前轮：模型必须真看到这张图 → 发原图 base64（就这一次），顺手转述备用。
-                  blocks.push({ type: 'image_url', image_url: { url: att.url } })
-                  void ensureImageCaption(att.url, effectiveModel, getActiveProvider(), user?.id, () =>
-                    setImageCaptionWarning(IMAGE_CAPTION_FAIL_MESSAGE),
-                  )
-                } else {
-                  // 历史轮 + 还没转出文字：【绝不】把原图 base64 反复重发（2026-08-10 实锤：
-                  // 这是 prompt 胀到 100 万 token / 一次好几块钱的真凶——一张原图几十万 token，
-                  // 每轮重发 × 几张图直接爆表）。发个占位文字顶着，后台补转述，下一轮就有 caption。
-                  blocks.push({ type: 'text', text: '[图片：（这张还没转成文字，先略过——省 token）]' })
-                  void ensureImageCaption(att.url, effectiveModel, getActiveProvider(), user?.id, () =>
-                    setImageCaptionWarning(IMAGE_CAPTION_FAIL_MESSAGE),
-                  )
-                }
-              }
-              baseMessages.push({ role: 'user', content: blocks })
-            } else {
-              let content = message.role === 'user' ? `${prefix}${describeStickerMarkers(message.content)}${fileContext}${thinkingOutputReminder}${moodOutputReminder}` : `${describeStickerMarkers(message.content)}${fileContext}`
-              // Assistant turns that ran tools replay with the frozen digest of
-              // those calls — real tool blocks never enter persistent history,
-              // and without this the model forgets it already searched/saved/
-              // scheduled and repeats the calls on the next turn.
-              if (message.role === 'assistant' && message.meta?.toolDigest) {
-                content = `[本轮已调用工具] ${message.meta.toolDigest}\n\n${content}`
-              }
-              // 只给「最近一条带思考的 assistant」(lastThinkingIdx)回放思考块
-              // ——见上方说明:避免外来签名毁缓存,又保留上一轮推理连续性。
-              const nativeReplay =
-                msgIdx === lastThinkingIdx &&
-                reasoningEnabled &&
-                !activeSettings.manualThinkingOnly &&
-                supportsNativeThinking(effectiveModel) &&
-                message.meta?.thinkingHost === currentThinkingHost
-                  ? message.meta?.thinkingBlocks ?? null
-                  : null
-              baseMessages.push({
-                role: message.role,
-                content,
-                ...(nativeReplay ? { thinking_blocks: nativeReplay } : {}),
-              } as ChatRequestMessage)
-            }
-          }
-          if (cancelledProactive) {
-            const originalFire = new Date(cancelledProactive.fireAt).toLocaleString('zh-CN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-            baseMessages.push({
-              role: 'system',
-              content: `[内部系统提示] 你之前用 schedule_proactive_message 预约的「${cancelledProactive.text}」（原定 ${originalFire} 发送）因用户刚刚发新消息已自动取消。如果你判断后续仍需要这条提醒/关心，请在本次回复里重新调用 schedule_proactive_message；如果对话已经转向不再需要，就不用调。`,
-            })
-          }
+          const baseMessages = buildChatHistory({
+            compressionOutcome, skipUser, reasoningEnabled, effectiveModel,
+            manualThinkingOnly: activeSettings.manualThinkingOnly, userId: user?.id, setImageCaptionWarning,
+          })
           if (skipUser && batchIds.length > 0 && batchIds.length <= 100 && lastBatchId) {
             const turns = sessionMessages.filter((message) => batchIds.includes(message.clientId ?? message.id))
             const eligible = turns.length === batchIds.length && turns.every((message) =>
@@ -1368,15 +711,7 @@ export function useChatSend({
 
           // Keepalive uses the first request, before tool calls change the prefix.
           const { iteration, completed: conversationDone } = await runChatRounds(MAX_TOOL_ITERATIONS, stream.signal, async (iteration) => {
-            // Reset think-tag parser state at the start of each iteration.
-            // If the model opened <thinking> but triggered a tool call before
-            // closing the tag, isInThink would stay true and the next
-            // iteration's actual response would be swallowed into reasoning.
-            isInThink = false
-            thinkCarry = ''
-            activeCloseTag = ''
-            reasoningCloseCarry = ''
-            reasoningTagClosed = false
+            const { collectReasoningFromObject, splitReasoningFromContent, splitEmbeddedCloseTag } = createReplyParser()
             // Mark where this iteration's text starts in the cumulative
             // assistantContent stream. When pushing this iteration's
             // assistant-with-tool-calls message into baseMessages below,
@@ -2151,3 +1486,4 @@ export function useChatSend({
     ],
   )
 }
+

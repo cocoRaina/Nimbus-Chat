@@ -1,5 +1,7 @@
 # 聊天界面交互（LINE 风格）
 
+消息由 `src/pages/ChatMessageRow.tsx` 渲染。发送中显示时钟，云端写入成功后显示单勾。VPS 接收的消息按批次编号显示双勾。新追加的消息需要等待自己的回执。失败提示和取消状态单独显示。参见[后台回复](../background-chat.md)。
+
 - **氛围三件套（借鉴 Tidal Echo，`storage/chatFeel.ts`）**：
   - **聊天壁纸**：⚙️ 菜单「🎨 聊天背景」循环切 点阵/暮色/海雾（纯 CSS 渐变、零图片资产，配色全走 app 蓝色系），**默认海雾**，localStorage `nimbus_chat_wallpaper`，走 `.chat-page::before` 同一图层。
   - **消息音效**：WebAudio 现场合成（无 mp3 资产）——发送上滑音 660→920Hz、接收下滑音 880→620Hz，音量 ~0.06。发送在 `persistUserMessage`（手势链里天然解锁 AudioContext），接收在 assistant 落库处、仅前台响。**手机静音/震动自动闭嘴**（蹭 `envSnapshot` 缓存行判断）。⚙️ 菜单可关，localStorage `nimbus_chat_sound`。

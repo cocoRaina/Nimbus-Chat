@@ -6,6 +6,8 @@
 
 | 文档 | 内容 |
 |---|---|
+| [chat-architecture.md](chat-architecture.md) | 按现象查找聊天、记忆、工具、VPS 模块和测试 |
+| [background-chat.md](background-chat.md) | 文字后台回复的部署、勾选状态、回退和验收 |
 | [caching.md](caching.md) | **Prompt Caching 指南(内部)**：原理、各家中转对比、怎么配、验证命中、块布局铁律、图片转文字、FAQ、附 Nimbus 成本优化实现 |
 | [anthropic-api-notes.md](anthropic-api-notes.md) | **Anthropic API 踩坑笔记**：extended thinking + tool use 的 thinking block 回传、signature_delta 流事件、cache key 包含 thinking 参数、max_tokens 要求、历次冷写修复记录——**遇到 Anthropic 诡异行为先查这里** |
 | [guides/prompt-caching.md](guides/prompt-caching.md) | **Prompt Caching 教程(对外·可分享)**：不依赖本项目的通用版。入门(前缀匹配/`cache_control`+`user_id`/原生协议/选中转/验证/保活) + 进阶坑(工具调用、思考链是缓存键、ping 同形、图片转文字、服务端保活)。给别人参考缓存怎么做时发这篇，别给后端凭证 |
@@ -18,7 +20,7 @@
 |---|---|
 | 记忆系统 + 自动提取 | [features/memory.md](features/memory.md) |
 | 渠道体检 + Token 对账（防中转骗）| [features/diagnostics.md](features/diagnostics.md) |
-| Claude 工具（12 个） | [features/tools.md](features/tools.md) |
+| 工具调用与执行范围 | [features/tools.md](features/tools.md) |
 | 情绪系统（贪嗔痴念） | [features/mood-system.md](features/mood-system.md) |
 | 随笔本 + 自主唤醒（它自己写/读/上锁 + 你不在时自己醒来过日子） | [features/essays.md](features/essays.md) |
 | 真·主动消息 | 见 [features/tools.md](features/tools.md) 的 `schedule_proactive_message`（没有单独的 proactive.md） |

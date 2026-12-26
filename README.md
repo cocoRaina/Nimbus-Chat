@@ -31,6 +31,8 @@
 
 ## 📚 专题文档
 
+[聊天与 VPS 代码导读](docs/chat-architecture.md) · [后台文字回复配置与验收](docs/background-chat.md)。默认前台回复，开启后台后，等最新消息显示双勾再退出。
+
 长篇内容都拆到 `docs/` 下，README 只留功能清单和使用说明：
 
 - [**Prompt Caching 入门（给所有人）**](docs/guides/prompt-caching.md) — 不依赖本项目的通用教程，可直接分享：原理、挑中转、两要件、怎么验证、踩坑
@@ -274,7 +276,7 @@ AI 可以主动给你打电话（`[call:理由]` → 全屏响铃 90s），没�
 | 导航、返回、页面层级 | [App 路由](src/App.tsx)、[navigation.tsx](src/navigation.tsx) | 从 Home、Chat、Life 的实际入口进入。检查页面返回、Android 返回键、弹窗和抽屉优先关闭，以及返回后的滚动位置。 |
 | 首页小组件与壁纸 | [HomePage](src/pages/HomePage.tsx)、[homeLayout](src/storage/homeLayout.ts) | 检查用户已有布局和旧配置读取。小组件位置与设置走本地存储，图片优先使用 IndexedDB。用带自定义图片的旧配置复查。 |
 | 设置样式和表单 | [Profile 与 Life](src/pages/BlueHourPages.tsx)、[SettingsPage](src/pages/SettingsPage.tsx)、[拆出的表单](src/pages/settings/) | 分类页打开即可编辑。检查保存后离开、重进、刷新能否读回。语音、天气、服务、自主唤醒各有自己的表单文件。 |
-| 聊天、思考与工具 | [ChatPage](src/pages/ChatPage.tsx)、[App 发送逻辑](src/App.tsx)、[工具定义](src/tools/definitions.ts) | 检查已保存历史、流式回复、思考折叠、工具卡片、停止和重试。UI 改动时重点复核请求结构及工具结果回传。 |
+| 聊天、思考与工具 | [ChatPage](src/pages/ChatPage.tsx)、[发送流程](src/chat/useChatSend.ts)、[气泡与回执](src/pages/ChatMessageRow.tsx)、[工具定义](src/tools/definitions.ts) | 检查已保存历史、流式回复、思考折叠、工具卡片、停止和重试。UI 改动时重点复核请求结构及工具结果回传。 |
 | 缓存、模型和 API | [Anthropic 传输](src/api/anthropic.ts)、[供应商配置](src/storage/apiProvider.ts)、[缓存实现](docs/caching.md) | 记录实际渠道、API 格式、模型和请求前缀。用同一前缀的两轮请求检查缓存创建和读取字段。APK 与浏览器的请求头能力不同。 |
 | 记忆、摘要与书签 | [记忆库页面](src/pages/MemoryVaultPage.tsx)、[读取视图](src/pages/MemoryReadingViews.tsx)、[自动召回](src/storage/memoryRecall.ts)、[记忆实现](docs/features/memory.md) | 验证明确事实直接入库、含糊修订进入待审核，以及核心记忆注入、书签跳回原消息、每日摘要和会话压缩。涉及表或 RPC 时检查目标项目的迁移状态。 |
 | 语音与通话 | [VoiceSettings](src/pages/settings/VoiceSettings.tsx)、[TTS 配置](src/storage/ttsConfig.ts)、[TTS 函数](supabase/functions/tts/index.ts) | 区分模型列表拉取、语音合成、语音识别和通话。检查供应商配置保存与原生端重启后读回。 |
@@ -462,12 +464,18 @@ Codex Studio 已从 VPS 网关移除。已部署的 VPS 要拉取新版并重启
 
 ```
 vps/                           # VPS 后端服务（Express API + pm2，工具服务端与 MCP 桥接）
-│   ├── index.js               # 主入口：Express 路由 + Puppeteer 池 + 审批队列 + cron
+│   ├── index.js               # 启动、挂载路由、审批、文件与服务管理
+│   ├── requestPolicy.js       # 身份校验、风险分级、输出脱敏
+│   ├── *Routes.js             # 按功能组织的 Express 路由
+│   ├── backgroundChat.js      # 后台聊天 API 和云端写回
+│   ├── backgroundChatQueue.js # 后台任务排队、取消与恢复
 │   ├── .env.example           # VPS 环境变量模板
 │   └── package.json
 │
 src/
-├── App.tsx                    # 主路由 + sendMessage + 工具循环 + MCP 动态工具 + 锁定记忆注入 + 每条健康快照注入
+├── App.tsx                    # 应用状态、会话同步、路由装配
+├── ChatRoutes.tsx             # 登录保护、最近会话跳转、聊天页参数
+├── chat/                      # 发消息、召回、历史组装、流式解析、工具与后台任务
 ├── tools/
 │   └── definitions.ts         # 所有 TOOL_* schema 定义（拆出来减肥 App.tsx）
 ├── plugins/
@@ -489,7 +497,8 @@ src/
 │   ├── MoodOverlay.tsx        # 聊天页 💗 点开的情绪浮层（贪嗔痴念进度条 + 实时心率/体温/和弦色 + tone + 历史 + 开关，浅蓝色系，只读）
 │   └── LocalAvatar.tsx        # 头像上传（SettingsPage 可折叠头像区，存 IndexedDB，256px JPEG 压缩）
 ├── pages/
-│   ├── ChatPage.tsx           # 聊天：MessageRow memo + 时间分隔 + 懒加载 + 工具卡片
+│   ├── ChatPage.tsx           # 聊天交互、输入、滚动、弹层
+│   ├── ChatMessageRow.tsx     # 气泡、时间分隔、回执与工具卡片
 │   ├── SettingsPage.tsx       # 分类设置、模型与 API、压缩与记忆提取配置
 │   ├── MemoryVaultPage.tsx    # 记忆库多 tab（记忆/日记/交接信/时间轴/随笔/相册/玩具库，内联编辑 + 分页；随笔=沈暮随笔本，四位码锁）
 │   ├── UsagePage.tsx          # 用量统计、API 检测和记忆诊断

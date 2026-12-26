@@ -4,6 +4,8 @@ Nimbus Chat = 自托管的私人 AI 陪伴 App。前端 React + Vite，打包成
 
 ## 先看这些（别从零摸代码）
 
+- **聊天与 VPS 代码导读** → [按问题找入口](docs/chat-architecture.md)。聊天发送在 `src/chat/useChatSend.ts`，历史拼装在 `buildChatHistory.ts`，气泡与勾在 `src/pages/ChatMessageRow.tsx`。VPS 按功能拆到 `*Routes.js`。
+- **后台回复** → [部署和验收](docs/background-chat.md)。可选，默认关闭。单勾表示用户消息已保存，双勾表示 VPS 已接收对应批次。先核对分支及部署版本，别把仓库代码当成线上状态。
 - **文档地图** → [docs/README.md](docs/README.md)
 - 功能总览 + 设置/架构/部署 → [README.md](README.md)
 - 缓存(很爱踩坑的区) → [docs/caching.md](docs/caching.md)

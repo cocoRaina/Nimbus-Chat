@@ -1,4 +1,6 @@
-# Claude 工具（共 30 个）
+# 聊天工具
+
+下表介绍常用工具。前台工具按模型和配置由 `src/chat/chatRequest.ts` 选择，后台工具由 `vps/backgroundChatTools.mjs` 注册。共享的陪伴工具逻辑在 `src/chat/executeCompanionTool.ts`。后台不提供手机控制和服务器运维命令。详见[代码导读](../chat-architecture.md)。
 
 每次工具调用记录在消息 `meta.tool_calls` 里，聊天界面显示为**可折叠的工具卡片**：图标 + 工具名 + 参数预览 + 耗时，点击展开看完整参数和返回。
 
